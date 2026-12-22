@@ -1,4 +1,4 @@
-import { getAttempt } from "../store/attempts";
+import { getAttempt, type Attempt } from "../store/attempts";
 import {
   createReveal,
   deleteReveal,
@@ -6,6 +6,7 @@ import {
   listReveals,
   listSeeds,
   NOTE_MAX,
+  type Reveal,
   lookupRevealSlug,
   TITLE_MAX,
 } from "../store/reveals";
@@ -13,8 +14,10 @@ import { buildPuzzle, isPuzzle } from "../reveal-puzzle";
 import { layout } from "../templates/layout";
 import {
   galleryAfterDelete,
+  displayTitle,
   galleryContent,
   revealCreated,
+  revealCta,
   revealError,
   revealForm,
   revealLayout,
@@ -47,11 +50,32 @@ function safeDecode(s: string): string {
   }
 }
 
+/** The puzzle after `slug` in gallery order (wraps around); undefined when it's the only one. */
+function nextSlug(slug: string): string | undefined {
+  const slugs = [...listReveals(), ...listSeeds()].map((r) => r.slug);
+  const next = slugs[(slugs.indexOf(slug) + 1) % slugs.length];
+  return next === slug ? undefined : next;
+}
+
 /** Parse `ci` and check it indexes an existing combination. */
 function parseCi(raw: string | null, count: number): number | null {
   if (raw === null || !/^\d+$/.test(raw)) return null;
   const ci = parseInt(raw, 10);
   return ci < count ? ci : null;
+}
+
+/** The same anagram (source and words), already showcased from here, another attempt or as a seed. */
+function findTwin(attempt: Attempt, words: string[]): Reveal | null {
+  const own = lookupRevealSlug(attempt.id, words);
+  if (own) return getReveal(own);
+  const source = attempt.sourceText.toLocaleLowerCase("tr-TR");
+  return [...listReveals(), ...listSeeds()]
+    .find((r) => r.sourceText.toLocaleLowerCase("tr-TR") === source && r.words.join(" ") === words.join(" ")) ?? null;
+}
+
+/** Confirmation plus the block's own markers, which now point at the reveal. */
+function showcased(attemptId: string, ci: number, reveal: Reveal, reused: boolean): string {
+  return revealCreated(reveal, reused) + revealMark(attemptId, ci, reveal.slug, true) + revealCta(attemptId, ci, reveal.slug, true);
 }
 
 export async function handleRevealRoute(req: Request): Promise<Response | null> {
@@ -66,7 +90,9 @@ export async function handleRevealRoute(req: Request): Promise<Response | null> 
     if (!attempt) return html("<p>Deneme bulunamadı.</p>", 404);
     const ci = parseCi(url.searchParams.get("ci"), attempt.combinations.length);
     if (ci === null) return html(revealError("Geçersiz kombinasyon."));
-    return html(revealForm(attempt.id, ci));
+    // Say so before anyone types a title that would be dropped.
+    const twin = findTwin(attempt, attempt.combinations[ci]);
+    return html(twin ? showcased(attempt.id, ci, twin, true) : revealForm(attempt.id, ci));
   }
 
   // POST /attempts/:id/reveals (ci, title, note) — create a reveal.
@@ -88,8 +114,7 @@ export async function handleRevealRoute(req: Request): Promise<Response | null> 
     if (!isPuzzle(puzzle)) return html(revealError(`Sergilenemez: ${puzzle.error}`));
 
     // Idempotent: a reveal with exactly these words already exists → reuse it.
-    const existing = lookupRevealSlug(attempt.id, words);
-    const reused = existing ? getReveal(existing) : null;
+    const reused = findTwin(attempt, words);
     const reveal = reused || createReveal({
       attemptId: attempt.id,
       ci,
@@ -100,12 +125,12 @@ export async function handleRevealRoute(req: Request): Promise<Response | null> 
       title,
       note,
     });
-    return html(revealCreated(reveal, !!reused) + revealMark(attempt.id, ci, reveal.slug, true));
+    return html(showcased(attempt.id, ci, reveal, !!reused));
   }
 
   // GET /vitrin — gallery
   if (method === "GET" && path === "/vitrin") {
-    return html(layout("Vitrin", galleryContent(listReveals(), listSeeds()), { extraHead: REVEAL_HEAD }));
+    return html(layout("Vitrin", galleryContent(listReveals(), listSeeds()), { extraHead: REVEAL_HEAD, active: "vitrin" }));
   }
 
   // GET /r/:slug/bulmaca.html — standalone, offline puzzle file
@@ -115,7 +140,7 @@ export async function handleRevealRoute(req: Request): Promise<Response | null> 
     const puzzle = reveal && buildPuzzle(reveal);
     if (!reveal || !puzzle || !isPuzzle(puzzle)) return notFoundPage();
     const body = revealLayout({
-      title: reveal.title ?? "",
+      title: displayTitle(reveal),
       body: revealStage(reveal, puzzle, { standalone: true }),
       standalone: true,
     });
@@ -147,7 +172,7 @@ export async function handleRevealRoute(req: Request): Promise<Response | null> 
       const puzzle = reveal && buildPuzzle(reveal);
       if (!reveal || !puzzle || !isPuzzle(puzzle)) return notFoundPage();
       const mode = url.searchParams.get("oyun") === "1" ? "oyun" : "tek";
-      return html(revealLayout({ title: reveal.title ?? "", body: revealStage(reveal, puzzle, { mode }) }));
+      return html(revealLayout({ title: displayTitle(reveal), body: revealStage(reveal, puzzle, { mode, nextSlug: nextSlug(slug) }) }));
     }
   }
 

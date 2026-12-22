@@ -14,6 +14,7 @@ export interface Reveal {
   title?: string; // trimmed, ≤ TITLE_MAX
   note?: string; // trimmed, ≤ NOTE_MAX
   seed?: true;
+  level?: 1 | 2 | 3; // seeds: hand-set difficulty
 }
 
 export type CreateRevealInput = Omit<Reveal, "slug" | "createdAt" | "seed">;
@@ -172,6 +173,15 @@ export function cachedRevealIndex(dir: string = revealsDir()): RevealIndex {
 /** attemptId + exact words → existing reveal slug, from the cached index. */
 export function lookupRevealSlug(attemptId: string, words: string[]): string | null {
   return revealSlugFor(cachedRevealIndex(), attemptId, words);
+}
+
+/** The same words, showcased in another order: a separate anagram, but worth knowing about. */
+export function lookupReorderedSlug(attemptId: string, words: string[]): string | null {
+  const key = JSON.stringify(words.toSorted());
+  for (const [other, slug] of cachedRevealIndex().get(attemptId) ?? []) {
+    if (JSON.stringify((JSON.parse(other) as string[]).sort()) === key) return slug;
+  }
+  return null;
 }
 
 export function revealSlugFor(index: RevealIndex, attemptId: string, words: string[]): string | null {

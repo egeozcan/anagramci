@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DAWG } from "./dawg";
 import { buildMappingNormalizer, textToPool, subtractWord } from "./anagram";
-import { findFullAnagrams } from "./fill";
+import { highlights, findFullAnagrams, onlyRespaced, withoutSource } from "./fill";
 
 function solve(words: string[], text: string, opts = {}, pairs: [string, string][] = []) {
   const mapping = pairs.length ? buildMappingNormalizer(pairs) : undefined;
@@ -88,5 +88,36 @@ describe("findFullAnagrams edge cases", () => {
     const cands = [{ word: "bağ-fiil", letterCount: 8 }, { word: "abc", letterCount: 3 }];
     const res = findFullAnagrams(cands, pool, undefined);
     expect(res.solutions.map((s) => s.lengths)).toEqual([[7, 3]]);
+  });
+});
+
+test("withoutSource drops the source itself but keeps its alternatives", () => {
+  const sol = (...slots: string[][]) => ({ slots: slots.map((words) => ({ words })), lengths: slots.map((w) => w[0].length) });
+  const words = (sols: ReturnType<typeof sol>[]) => withoutSource(sols, ["kırmızı", "balık"]).map((s) => s.slots.map((x) => x.words));
+  expect(words([sol(["kırmızı"], ["balık"])])).toEqual([]);
+  expect(words([sol(["kırmızı"], ["balık", "balkı"])])).toEqual([[["kırmızı"], ["balkı"]]]);
+  expect(words([sol(["kızarım"], ["balık"])])).toEqual([[["kızarım"], ["balık"]]]);
+});
+
+test("onlyRespaced spots the source cut up differently, in any slot order", () => {
+  const sol = (...slots: string[][]) => ({ slots: slots.map((words) => ({ words })), lengths: slots.map((w) => w[0].length) });
+  expect(onlyRespaced(sol(["bolu"], ["safran"]), "safranbolu")).toBe(true);
+  expect(onlyRespaced(sol(["bolu"], ["farsan"]), "safranbolu")).toBe(false);
+});
+
+describe("highlights", () => {
+  const sol = (words: string, known: number) => ({ slots: words.split(" ").map((w) => ({ words: [w] })), lengths: [], known });
+  const dull = Array.from({ length: 8 }, (_, i) => sol(`nadir${i} söz`, 1));
+
+  test("leads with well-known words whatever the word count, one per lead word", () => {
+    const best = highlights([...dull, sol("roman alan kırk", 5), sol("roman kırk alan", 5), sol("anlam karın", 6)]);
+    expect(best.map((s) => s.slots[0].words[0])).toEqual(["anlam", "roman"]);
+  });
+
+  test("stays out of the way when nothing stands out or the list is short", () => {
+    expect(highlights(dull)).toEqual([]);
+    const coarse = highlights([...dull, sol("parti kaka", 6), sol("roman alan", 5), sol("anlam karın", 6)]);
+    expect(coarse.map((s) => s.slots[0].words[0]).toSorted()).toEqual(["anlam", "roman"]);
+    expect(highlights([sol("anlam karın", 6), sol("roman alan", 5)])).toEqual([]);
   });
 });

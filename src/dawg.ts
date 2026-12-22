@@ -1,6 +1,8 @@
 export interface DAWGResult {
   word: string;
   letterCount: number;
+  /** Little suggests that readers know it. */
+  rare?: boolean;
 }
 
 class DAWGNode {

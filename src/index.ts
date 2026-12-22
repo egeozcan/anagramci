@@ -4,6 +4,7 @@ import { handlePageRoute } from "./routes/pages";
 import { handleAttemptRoute } from "./routes/attempts";
 import { handleSettingsRoute } from "./routes/settings";
 import { handleRevealRoute } from "./routes/reveals";
+import { layout, notFoundContent } from "./templates/layout";
 import { revealsDir } from "./store/reveals";
 
 mkdirSync("data/attempts", { recursive: true });
@@ -26,7 +27,10 @@ const server = Bun.serve({
         (await handleRevealRoute(req));
 
       if (response) return response;
-      return new Response("Not Found", { status: 404 });
+      return new Response(layout("Sayfa bulunamadı", notFoundContent("Bu sayfa bulunamadı", undefined, "", "Adreste bir harf yerinden oynamış olabilir.")), {
+        status: 404,
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
     } catch (e) {
       console.error(e);
       return new Response("Internal Server Error", { status: 500 });

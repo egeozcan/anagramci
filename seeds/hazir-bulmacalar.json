@@ -26,7 +26,8 @@
     ],
     "title": "Takvim yaprağı",
     "note": "Tabela",
-    "seed": true
+    "seed": true,
+    "level": 3
   },
   {
     "slug": "hazir3",
@@ -55,7 +56,8 @@
     ],
     "title": "Şairin çilesi",
     "note": "Şair",
-    "seed": true
+    "seed": true,
+    "level": 2
   },
   {
     "slug": "hazir4",
@@ -84,7 +86,8 @@
     ],
     "title": "Tatlı bir yaş",
     "note": "Yazar",
-    "seed": true
+    "seed": true,
+    "level": 1
   },
   {
     "slug": "hazir5",
@@ -113,7 +116,8 @@
     ],
     "title": "Hâl ve gidiş",
     "note": "Yazar",
-    "seed": true
+    "seed": true,
+    "level": 1
   },
   {
     "slug": "hazir6",
@@ -142,7 +146,8 @@
     ],
     "title": "Kıyıda bir konser",
     "note": "Gezi",
-    "seed": true
+    "seed": true,
+    "level": 2
   },
   {
     "slug": "hazir7",
@@ -171,7 +176,8 @@
     ],
     "title": "Adı üstünde",
     "note": "Şehir",
-    "seed": true
+    "seed": true,
+    "level": 1
   },
   {
     "slug": "hazir8",
@@ -200,7 +206,8 @@
     ],
     "title": "Hareketli bir isyankâr",
     "note": "Yazar",
-    "seed": true
+    "seed": true,
+    "level": 2
   },
   {
     "slug": "hazir9",
@@ -230,7 +237,8 @@
     ],
     "title": "Diplomatik yürüyüş",
     "note": "Atasözü",
-    "seed": true
+    "seed": true,
+    "level": 2
   },
   {
     "slug": "hazirb",
@@ -260,7 +268,8 @@
     ],
     "title": "Sürgün treni",
     "note": "Türkü",
-    "seed": true
+    "seed": true,
+    "level": 2
   },
   {
     "slug": "hazirc",
@@ -289,7 +298,8 @@
     ],
     "title": "Ege'den bir oyun",
     "note": "Roman",
-    "seed": true
+    "seed": true,
+    "level": 3
   },
   {
     "slug": "hazird",
@@ -318,7 +328,8 @@
     ],
     "title": "Ablanın kılıcı",
     "note": "Roman",
-    "seed": true
+    "seed": true,
+    "level": 3
   },
   {
     "slug": "hazire",
@@ -347,6 +358,7 @@
     ],
     "title": "Beceriksiz ilaç",
     "note": "Deyim",
-    "seed": true
+    "seed": true,
+    "level": 1
   }
 ]

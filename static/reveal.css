@@ -3,534 +3,360 @@
    Loaded after style.css; reuses its tokens only (no new colors).
    ========================================================================== */
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
+.reveal-main { max-width: 920px; }
 
-.reveal-brand {
-  font-family: var(--font-heading);
-  font-weight: 700;
-  font-size: 1.15rem;
-  color: var(--color-primary);
-  letter-spacing: 0.02em;
-}
+/* Boards by subject: people stay on patina green ------------------------------- */
+[data-kind] { --color-board-line: color-mix(in srgb, var(--color-board) 78%, #fff); }
+[data-kind="yer"] { --color-board: #1e4459; --color-board-muted: #b8cddb; }
+[data-kind="söz"] { --color-board: #4d2c43; --color-board-muted: #dcc3d3; }
+[data-kind="eser"] { --color-board: #5b3322; --color-board-muted: #e2cabb; }
 
-.reveal-main {
-  max-width: 860px;
-}
-
-/* --------------------------------------------------------------------------
-   Stage
-   -------------------------------------------------------------------------- */
+/* Stage: the whole game happens on one board --------------------------------- */
 .reveal-stage {
   /* Shrink below the clamp floor when the longest word would overflow the
      stage (--tile-n / --slot-n are set inline from the longest group). */
   container-type: inline-size;
-  --tile: min(clamp(2rem, 6vw, 3.5rem), calc((100cqi - var(--tile-n, 1) * 3px) / var(--tile-n, 1)));
-  --slot: min(clamp(1.5rem, 4.6vw, 2.6rem), calc((100cqi - 2 * var(--spacing-md) - var(--slot-n, 1) * 4px) / var(--slot-n, 1)));
+  --tile: min(clamp(2.5rem, 6.4vw, 3.75rem), calc((100cqi - var(--tile-n, 1) * 4px) / var(--tile-n, 1)));
+  --slot: min(clamp(1.6rem, 4.8vw, 2.7rem), calc((100cqi - var(--slot-n, 1) * 4px) / var(--slot-n, 1)));
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--spacing-lg);
-  padding: var(--spacing-xl) var(--spacing-md);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  padding: clamp(1.5rem, 4vw, 2.5rem) clamp(0.75rem, 3vw, 2rem);
   text-align: center;
 }
 
-.play-bar {
-  align-self: stretch;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--color-copper);
-  letter-spacing: 0.04em;
-}
+.play-bar { font-weight: 600; color: var(--color-board-muted); }
+.play-bar a { margin-left: 0.75rem; font-weight: 400; color: inherit; }
+.reveal-title { font-size: clamp(1.6rem, 4.5vw, 2.4rem); }
+.reveal-note { margin-top: var(--spacing-xs); font-size: 1.1rem; color: var(--color-board-text); }
+.reveal-howto { margin-top: var(--spacing-sm); max-width: 52ch; margin-inline: auto; color: var(--color-board-muted); }
+.reveal-stage--solved .reveal-howto { display: none; }
+.reveal-stage--solved { justify-content: center; }
+/* A short puzzle still fills the table on a tall screen, before and after. */
+@media (min-width: 1001px) and (min-height: 800px) { .reveal-stage { min-height: min(72vh, 44rem); justify-content: center; } }
 
-.reveal-head {
-  max-width: 36rem;
-}
-
-.reveal-title {
-  font-family: var(--font-heading);
-  font-variant: small-caps;
-  font-weight: 600;
-  font-size: clamp(1.4rem, 4vw, 2rem);
-  letter-spacing: 0.04em;
-  color: var(--color-text);
-  line-height: 1.2;
-}
-
-.reveal-note {
-  margin-top: var(--spacing-xs);
-  font-style: italic;
-  color: var(--color-text-muted);
-}
-
-/* --------------------------------------------------------------------------
-   Tiles — mosaic stones; a word never breaks across lines
-   -------------------------------------------------------------------------- */
-.reveal-tiles,
-.reveal-slots {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  column-gap: calc(var(--tile) * 0.45);
-  row-gap: var(--spacing-sm);
-}
-
-.reveal-tiles[hidden] {
-  display: none;
-}
-
-.reveal-word,
-.slot-word {
-  display: inline-flex;
-  gap: 3px;
-}
+/* A word never breaks across lines. */
+.reveal-tiles, .reveal-slots { display: flex; flex-wrap: wrap; justify-content: center; column-gap: calc(var(--tile) * 0.45); row-gap: 0.6rem; }
+.reveal-word, .slot-word { display: inline-flex; gap: 4px; }
 
 .tile {
   width: var(--tile);
   height: var(--tile);
+  padding-bottom: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-heading);
+  font-size: calc(var(--tile) * 0.54);
   font-weight: 600;
-  font-size: calc(var(--tile) * 0.5);
-  color: var(--color-text);
-  background: var(--color-copper-bg);
-  border: 1px solid var(--color-border-heavy);
+  line-height: 1;
+  color: var(--color-tile-ink);
+  background: var(--color-tile);
+  border: 0;
   border-radius: var(--radius-sm);
-  box-shadow: 0 2px 0 var(--color-border), var(--shadow-sm);
+  box-shadow: inset 0 -4px 0 var(--color-tile-edge);
   cursor: pointer;
   rotate: 0deg;
-  transition: opacity var(--duration-normal) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
+  transition: opacity var(--duration-normal) var(--ease-out), transform var(--duration-fast) var(--ease-out);
   -webkit-tap-highlight-color: transparent;
 }
+.reveal-word .tile:nth-child(4n + 1) { rotate: -1.5deg; }
+.reveal-word .tile:nth-child(4n + 2) { rotate: 1deg; }
+.reveal-word .tile:nth-child(4n + 4) { rotate: 1.5deg; }
+.tile:hover:not(:disabled) { transform: translateY(-3px); }
+.tile:disabled { cursor: default; }
+/* Used = in the guess right now; spent = already placed for good. */
+.tile--used { opacity: 0.45; transform: translateY(2px); }
+.tile--spent { opacity: 0.18; }
 
-.reveal-word .tile:nth-child(4n + 1) { background: var(--color-copper-bg); rotate: -1.5deg; }
-.reveal-word .tile:nth-child(4n + 2) { background: var(--color-primary-bg); rotate: 1deg; }
-.reveal-word .tile:nth-child(4n + 3) { background: var(--color-warning-bg); rotate: -0.5deg; }
-.reveal-word .tile:nth-child(4n + 4) { background: var(--color-surface-inset); rotate: 1.5deg; }
-
-.tile:hover:not(:disabled) {
-  transform: translateY(-2px);
-}
-
-.tile:focus-visible {
-  outline: 2px solid var(--color-copper);
-  outline-offset: 2px;
-}
-
-.tile--used {
-  opacity: 0.6;
-  box-shadow: var(--shadow-pressed);
-  transform: translateY(1px);
-}
-
-.tile--spent {
-  opacity: 0.25;
-  cursor: default;
-  box-shadow: none;
-}
-
-.tile:disabled {
-  cursor: default;
-}
-
-/* --------------------------------------------------------------------------
-   Slots — the hidden source's shape
-   -------------------------------------------------------------------------- */
-.reveal-slots {
-  column-gap: calc(var(--slot) * 0.8);
-  padding: var(--spacing-sm) var(--spacing-md);
-  border-radius: var(--radius-md);
-}
-
+.reveal-slots { max-width: 40rem; column-gap: calc(var(--slot) * 0.7); border-radius: var(--radius-md); }
 .slot {
   width: var(--slot);
-  margin: 0 2px;
-  height: calc(var(--slot) * 1.15);
+  height: calc(var(--slot) * 1.1);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-heading);
+  font-size: calc(var(--slot) * 0.58);
   font-weight: 600;
-  font-size: calc(var(--slot) * 0.6);
-  color: var(--color-text);
-  border-bottom: 2px solid var(--color-border);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-}
-
-.slot--fixed {
-  visibility: hidden;
-  width: auto;
-  min-width: calc(var(--slot) * 0.4);
-  border-bottom: none;
-}
-
-.slot--hinted {
-  color: var(--color-text-muted);
-  border-bottom: 2px dotted var(--color-text-muted);
-}
-
-.slot--locked {
-  background: var(--color-success-bg);
-  border-bottom: 2px solid var(--color-success);
-}
-
-.slot--hintlocked {
-  background: var(--color-warning-bg);
-  border-bottom: 2px solid var(--color-warning);
-}
-
-.reveal-stage--solved .guess-form,
-.reveal-stage--solved .reveal-controls,
-.reveal-stage--solved .reveal-keys,
-.reveal-stage--solved .reveal-status {
-  display: none;
-}
-
-.reveal-stage--flying .slot {
-  color: transparent;
-}
-
-.reveal-stage--solved .slot {
-  border-bottom-style: solid;
-  border-bottom-color: var(--color-primary);
-}
-
-.reveal-stage--solved .slot--locked,
-.reveal-stage--solved .slot--solved {
-  background: var(--color-primary-bg);
-}
-
-.reveal-stage--solved .slot--fixed {
-  visibility: visible;
-  animation: reveal-fade-in var(--duration-slow) var(--ease-out);
-}
-
-.reveal-stage--solved {
-  border-color: var(--color-primary);
-}
-
-@keyframes reveal-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-/* --------------------------------------------------------------------------
-   Guess input and controls
-   -------------------------------------------------------------------------- */
-.guess-form {
-  display: flex;
-  gap: var(--spacing-sm);
-  width: 100%;
-  max-width: 28rem;
-}
-
-.guess-input {
-  flex: 1;
-  min-width: 0;
-  font-size: 1.1rem;
-  text-align: center;
-}
-
-.guess-input--miss {
-  outline: 2px solid var(--color-danger);
-  outline-offset: 1px;
-}
-
-.reveal-controls {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-sm);
-  width: 100%;
-  max-width: 28rem;
-}
-
-@media (min-width: 768px) {
-  .reveal-controls {
-    display: flex;
-    justify-content: center;
-    max-width: none;
-  }
-}
-
-.reveal-controls .btn:disabled,
-.guess-form .btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-  transform: none;
-}
-
-.reveal-status {
-  display: flex;
-  gap: var(--spacing-md);
-  justify-content: center;
-  flex-wrap: wrap;
-  font-size: 0.9rem;
-  color: var(--color-text-secondary);
-  min-height: 1.6em;
-}
-
-.reveal-feedback {
-  color: var(--color-text-muted);
-}
-
-.reveal-keys {
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-}
-
-.reveal-keys kbd {
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  padding: 0 0.3em;
-  border: 1px solid var(--color-border);
+  line-height: 1;
+  color: var(--color-board-text);
+  background: rgb(255 255 255 / 0.05);
+  border: 1px solid color-mix(in srgb, var(--color-board) 42%, #fff);
   border-radius: var(--radius-sm);
-  background: var(--color-surface-inset);
 }
-
-/* --------------------------------------------------------------------------
-   Result
-   -------------------------------------------------------------------------- */
-.reveal-result {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-sm);
-  animation: reveal-fade-in var(--duration-slow) var(--ease-out);
+/* A tall phone has room for larger ones, a word to a line. */
+@media (max-width: 480px) and (min-height: 750px) { .reveal-stage:not(.reveal-stage--long, .reveal-stage--typing, .reveal-stage--solved, :has(.round-summary:not([hidden]))) { --slot: min(8.6vw, calc((100cqi - var(--slot-n, 1) * 4px) / var(--slot-n, 1))); } }
+.slot--fixed { color: var(--color-board-muted); background: none; width: auto; min-width: calc(var(--slot) * 0.4); border: 0; }
+.slot--draft { color: var(--color-board-muted); border-style: dashed; }
+.slot--hinted { border: 2px dashed #e7c98f; }
+.slot--locked, .slot--hintlocked, .reveal-stage--solved .slot--solved {
+  color: var(--color-tile-ink);
+  background: var(--color-tile);
+  border: 0;
+  box-shadow: inset 0 -3px 0 var(--color-tile-edge);
+  padding-bottom: 3px;
 }
+.slot--hintlocked { background: var(--color-warning-bg); box-shadow: inset 0 -3px 0 #d3a03f; }
 
-.reveal-result[hidden],
-.round-summary[hidden] {
-  display: none;
-}
+.reveal-stage--solved :is(.reveal-dock, .reveal-footer) { display: none; }
+.reveal-stage--solved .reveal-slots { --slot: min(clamp(1.7rem, 11vw, 3.4rem), calc((100cqi - 2rem - var(--slot-n, 1) * 4px) / var(--slot-n, 1))); }
+.reveal-stage--flying .slot { color: transparent; }
+.reveal-stage--solved .slot--fixed { color: inherit; }
+/* Only once the landed answer has settled into place. */
+@media (prefers-reduced-motion: no-preference) { .reveal-result { animation-delay: 0.38s; animation-fill-mode: backwards; } }
+@keyframes reveal-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
-.result-score {
-  font-family: var(--font-heading);
-  font-weight: 600;
-  color: var(--color-primary);
-  cursor: help;
-}
-
-.result-line {
-  font-size: 1.1rem;
-  font-weight: 600;
-}
-
-.result-actions,
-.round-summary,
-.reveal-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-sm);
-  justify-content: center;
-  align-items: center;
-}
-
-.round-summary {
-  margin-top: var(--spacing-sm);
-  padding: var(--spacing-md);
-  background: var(--color-primary-bg);
-  border-radius: var(--radius-md);
-}
-
-.round-summary-text {
-  width: 100%;
-  font-weight: 600;
-}
-
-.reveal-footer {
-  padding-top: var(--spacing-md);
-  border-top: 1px solid var(--color-border-light);
-  align-self: stretch;
-  align-items: flex-start;
-}
-
-.reveal-missing {
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-md);
-  align-items: center;
-  padding: var(--spacing-2xl) var(--spacing-md);
-}
-
-/* --------------------------------------------------------------------------
-   Gallery
-   -------------------------------------------------------------------------- */
-.gallery-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-lg);
-}
-
-.gallery-head h2 {
-  margin-right: auto;
-}
-
-.gallery-count {
-  font-weight: 400;
-  color: var(--color-text-muted);
-  font-size: 0.8em;
-}
-
-.gallery-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  font-size: 0.9rem;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-}
-
-.gallery-section-title {
-  font-family: var(--font-heading);
-  font-size: 1rem;
-  color: var(--color-text-secondary);
-  margin: var(--spacing-lg) 0 var(--spacing-sm);
-}
-
-.gallery-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+/* Long texts: smaller tiles, and the guess stays in reach while they scroll. */
+.reveal-dock { display: contents; }
+.reveal-stage--long {
+  --tile: min(clamp(2rem, 3.6vw, 2.1rem), calc((100cqi - var(--tile-n, 1) * 4px) / var(--tile-n, 1)));
+  --slot: min(clamp(1.35rem, 2.6vw, 1.6rem), calc((100cqi - var(--slot-n, 1) * 4px) / var(--slot-n, 1)));
   gap: var(--spacing-md);
 }
+.reveal-stage--long .reveal-slots { max-width: none; }
+.reveal-stage--long :is(.reveal-tiles, .reveal-slots) { row-gap: 0.4rem; }
+.reveal-stage--long.reveal-stage--solved .reveal-slots { --slot: min(clamp(1.4rem, 3.6vw, 2.1rem), calc((100cqi - var(--slot-n, 1) * 4px) / var(--slot-n, 1))); }
+.reveal-stage--long:not(.reveal-stage--solved) .reveal-dock { position: sticky; bottom: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: var(--spacing-sm); width: 100%; padding-block: var(--spacing-sm); background: var(--color-board); border-top: 1px solid var(--color-board-line); }
+.reveal-stage--long .reveal-status { margin: 0; }
 
-.gallery-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-md);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
-  transition: border-color var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
-}
+/* Phone keyboard open: only what is needed to guess, so all of it stays in view. */
+.reveal-stage--typing { gap: 0.5rem; padding-block: 0.6rem; scroll-margin-top: 0; --tile: min(1.9rem, calc((100cqi - var(--tile-n, 1) * 4px) / var(--tile-n, 1))); --slot: min(1.4rem, calc((100cqi - var(--slot-n, 1) * 4px) / var(--slot-n, 1))); }
+.reveal-stage--typing :is(.play-bar, .reveal-head, .reveal-footer) { display: none; }
+.reveal-stage--typing.reveal-stage--long :is(.reveal-tiles, .reveal-slots) { max-height: 6.6rem; overflow-y: auto; }
 
-.gallery-card:hover {
-  border-color: var(--color-border-heavy);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
-}
+/* Guess and controls ------------------------------------------------------------ */
+.guess-form { display: flex; gap: var(--spacing-sm); width: 100%; max-width: 30rem; }
+.guess-input { flex: 1; min-width: 0; min-height: 52px !important; font-size: 1.2rem; text-align: center; border-color: transparent !important; }
+.guess-input--miss { outline: 3px solid #f0a08f !important; }
+.btn-dene { min-height: 52px; }
+
+.reveal-stage .btn-primary { color: var(--color-board); background: var(--color-tile); }
+.reveal-stage .btn-primary:hover:not(:disabled) { background: #fff; }
+.reveal-stage .btn-secondary { color: var(--color-board-text); background: transparent; border-color: color-mix(in srgb, var(--color-board) 60%, #fff); }
+.reveal-stage .btn-secondary:hover:not(:disabled) { background: var(--color-board-line); border-color: var(--color-board-muted); }
+.reveal-stage .send-panel-body .btn-primary { color: #fff; background: var(--color-board); }
+.reveal-stage .send-panel-body .btn-primary:hover { background: color-mix(in srgb, var(--color-board) 85%, #000); }
+.reveal-stage .send-panel-body .btn-secondary { color: var(--color-text); border-color: var(--color-border-heavy); }
+.reveal-stage .send-panel-body .btn-secondary:hover { background: var(--color-primary-bg); }
+
+.reveal-stage .btn-text { border-color: transparent; font-weight: 400; text-decoration: underline; text-underline-offset: 4px; }
+.reveal-stage .btn-text[data-asking], .reveal-stage .btn-text[data-asking]:hover:not(:disabled) { color: var(--color-tile-ink); background: #ffd9a0; font-weight: 600; text-decoration: none; }
+
+.reveal-controls .btn { white-space: nowrap; }
+.reveal-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-sm); }
+.reveal-status { margin-bottom: calc(-1 * var(--spacing-sm)); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--spacing-md); min-height: 1.5em; color: var(--color-board-muted); }
+.reveal-feedback:empty { margin-left: calc(-1 * var(--spacing-md)); } /* cancels the gap */
+.reveal-feedback { font-weight: 600; color: var(--color-board-text); }
+@media (min-width: 600px) and (max-height: 900px) { .reveal-stage { gap: var(--spacing-md); padding-block: 1.5rem; } }
+@media (max-width: 480px) { .reveal-controls .btn { padding: 0.5rem 0.65rem; } .reveal-stage { gap: var(--spacing-md); padding-inline: 0.4rem; } :is(.reveal-stage, .reveal-dock) > :not(.reveal-tiles, .reveal-slots, .reveal-dock) { padding-inline: 0.6rem; } .reveal-word { gap: 3px; } }
+@media (max-width: 480px) { .reveal-status { flex-wrap: nowrap; align-items: center; } .reveal-status > :not(.reveal-feedback) { flex-shrink: 0; } }
+@media (max-width: 480px) and (max-height: 749px) { .reveal-howto span { display: none; } }
+@media (max-width: 370px) { .guess-input { font-size: 1.05rem; } }
+/* Result --------------------------------------------------------------------------- */
+.reveal-result { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-sm); animation: reveal-fade-in var(--duration-slow) var(--ease-out); }
+.stars { display: inline-flex; gap: 3px; vertical-align: -0.12em; }
+.star { width: 1.15em; height: 1.15em; background: #8d877a; clip-path: polygon(50% 3%, 62% 37%, 98% 38%, 69% 60%, 79% 95%, 50% 74%, 21% 95%, 31% 60%, 2% 38%, 38% 37%); }
+.star--on { background: #b8762a; }
+.reveal-stage .star { background: color-mix(in srgb, var(--color-board) 62%, var(--color-board-muted)); }
+.reveal-stage .star--on { background: #ffcf7d; }
+.result-line .stars { display: flex; justify-content: center; gap: 6px; margin-bottom: 0.4rem; font-size: 2.5rem; }
+.result-line .star--on { animation: star-land 420ms cubic-bezier(0.2, 1.4, 0.4, 1) backwards; }
+.result-line .star:nth-child(1) { animation-delay: 150ms; }
+.result-line .star:nth-child(2) { animation-delay: 300ms; }
+.result-line .star:nth-child(3) { animation-delay: 450ms; }
+@keyframes star-land { from { opacity: 0; transform: scale(0.3) rotate(-30deg); } }
+.result-line { font-family: var(--font-heading); font-size: 1.35rem; font-weight: 600; }
+.result-score { color: var(--color-board-muted); }
+.result-actions, .round-summary, .reveal-footer { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: var(--spacing-sm); }
+.result-actions { margin-top: var(--spacing-sm); }
+/* End of a round: the summary leads; the last puzzle shrinks to its answer. */
+.reveal-stage:has(.round-summary:not([hidden])) { --slot: min(1.9rem, calc((100cqi - var(--slot-n, 1) * 4px) / var(--slot-n, 1))); }
+.reveal-stage:has(.round-summary:not([hidden])) :is(.play-bar, .reveal-head, .reveal-slots, .result-line, .result-score, .result-actions) { display: none; }
+.reveal-stage:has(.round-summary:not([hidden])) .reveal-result { order: -1; width: 100%; }
+.reveal-stage:has(.round-summary:not([hidden])) .round-summary { order: -1; }
+.reveal-stage:has(.round-summary:not([hidden])) .result-line { font-size: 1.1rem; }
+.reveal-stage:has(.round-summary:not([hidden])) .result-line .stars { display: none; }
+.round-summary h2 { width: 100%; font-size: 1.6rem; }
+.round-score { width: 100%; font-family: var(--font-heading); font-size: 3.25rem; font-weight: 600; line-height: 1.1; color: var(--color-tile); }
+.round-results { width: 100%; max-width: 27rem; margin: var(--spacing-sm) 0; list-style: none; text-align: left; }
+.round-result { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); padding: 0.4rem 0; font-family: var(--font-heading); font-size: 1.05rem; border-bottom: 1px solid var(--color-board-line); }
+.round-result > :last-child { flex-shrink: 0; }
+.round-result small { display: block; font-family: var(--font-body); font-size: 0.95rem; color: var(--color-board-muted); }
+.round-result--missed { color: var(--color-board-muted); }
+.round-result--missed > :last-child { font-family: var(--font-body); font-size: 0.925rem; }
+.round-summary { width: 100%; }
+.round-summary-text { width: 100%; font-size: 1.1rem; font-weight: 600; }
+/* In the corner until there is a result to share. */
+.reveal-stage { position: relative; }
+.reveal-stage > .reveal-footer { position: absolute; top: var(--spacing-md); right: var(--spacing-md); padding: 0; }
+.reveal-footer summary.btn { gap: 0.4rem; min-width: 44px; text-decoration: none; }
+.reveal-footer summary.btn:hover { text-decoration: underline; }
+.reveal-footer summary.btn svg { width: 18px; height: 18px; }
+
+/* Share menu: floats, so opening it moves nothing. */
+.result-actions { position: relative; }
+.share-menu .send-panel-body { position: absolute; z-index: 5; top: 100%; left: 50%; translate: -50% 0; width: min(20rem, 88vw); flex-direction: column; align-items: stretch; box-shadow: var(--shadow-lg); }
+.reveal-footer .send-panel-body { left: auto; right: 0; translate: none; }
+.share-more { scroll-margin-bottom: var(--space-4, 1rem); }
+.share-more > summary { display: flex; align-items: center; justify-content: center; min-height: 40px; cursor: pointer; color: var(--color-text-secondary); }
+.share-more a { display: flex; align-items: center; justify-content: center; min-height: 40px; color: var(--color-primary); }
+
+/* Gallery ----------------------------------------------------------------------------- */
+.gallery-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-md) var(--spacing-xl); margin-bottom: var(--spacing-xl); }
+.gallery-intro { flex: 1 0 100%; }
+.gallery-intro p { margin-top: var(--spacing-xs); max-width: 58ch; color: var(--color-text-secondary); }
+.gallery-count { font-family: var(--font-body); font-size: 1.1rem; font-weight: 400; color: var(--color-text-muted); }
+
+.gallery-filters { display: flex; flex-wrap: wrap; gap: 0 var(--spacing-lg); }
+.gallery:has(#only-unsolved:checked) :is(.gallery-card[data-solved], .gallery-feature:has([data-solved])) { display: none; }
+
+.gallery-filters { align-items: center; }
+.level-filter { display: inline-flex; padding: 3px; background: var(--color-surface-inset); border: 0; border-radius: var(--radius-md); }
+.level-filter label { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.85rem; font-weight: 600; color: var(--color-text-secondary); border-radius: var(--radius-sm); cursor: pointer; }
+.level-filter input { position: absolute; opacity: 0; }
+.level-filter label:has(:checked) { color: var(--color-primary); background: var(--color-surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.15); }
+.level-filter label:has(:focus-visible) { outline: 3px solid var(--color-copper); outline-offset: 1px; }
+.gallery:has(#level-1:checked) .gallery-card:not([data-level="1"]),
+.gallery:has(#level-2:checked) .gallery-card:not([data-level="2"]),
+.gallery:has(#level-3:checked) .gallery-card:not([data-level="3"]),
+.gallery:has(#level-1:checked) .gallery-feature:not(:has([data-level="1"])),
+.gallery:has(#level-2:checked) .gallery-feature:not(:has([data-level="2"])),
+.gallery:has(#level-3:checked) .gallery-feature:not(:has([data-level="3"])) { display: none; }
+.gallery:not(:has(#level-0:checked)) .gallery-add { display: none; }
+/* Nothing of yours at this level: leave the page to what matches. */
+.gallery:has(#level-1:checked):not(:has(#user-reveals [data-level="1"])) :is(.head-mine, #user-reveals),
+.gallery:has(#level-2:checked):not(:has(#user-reveals [data-level="2"])) :is(.head-mine, #user-reveals),
+.gallery:has(#level-3:checked):not(:has(#user-reveals [data-level="3"])) :is(.head-mine, #user-reveals) { display: none; }
+.gallery-toggle { display: inline-flex; align-items: center; gap: var(--spacing-sm); min-height: 44px; cursor: pointer; }
+.gallery-toggle input { width: 1.2rem; height: 1.2rem; accent-color: var(--color-primary); }
+
+.gallery-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--spacing-md); margin: var(--spacing-xl) 0 var(--spacing-md); }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: var(--spacing-lg); }
+
+.gallery-card { position: relative; display: flex; flex-direction: column; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
+.gallery-card:hover { border-color: var(--color-primary); }
+.gallery-card:hover .mini-tile:nth-child(odd) { rotate: -3deg; }
+.gallery-card:hover .mini-tile:nth-child(even) { rotate: 3deg; }
 
 .card-mosaic {
   container-type: inline-size;
-  --mini: min(1.35rem, calc((100cqi - var(--mini-n, 1) * 2px) / var(--mini-n, 1)));
+  --mini: min(1.75rem, calc((100cqi - 2rem - var(--mini-n, 1) * 3px) / var(--mini-n, 1)));
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
-  margin-bottom: var(--spacing-xs);
-}
-
-.mini-word {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.mini-tile {
-  width: var(--mini);
-  height: var(--mini);
-  display: inline-flex;
-  align-items: center;
+  align-content: center;
   justify-content: center;
-  font-family: var(--font-heading);
-  font-weight: 600;
-  font-size: calc(var(--mini) * 0.53);
-  background: var(--color-copper-bg);
-  border: 1px solid var(--color-border);
-  border-radius: 3px;
+  gap: 6px 14px;
+  min-height: 8.4rem; /* room for three rows, so titles line up */
+  padding: var(--spacing-md);
+  background: var(--color-board);
 }
+.mini-word { display: inline-flex; gap: 3px; }
+.mini-tile { width: var(--mini); height: var(--mini); padding-bottom: 2px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--font-heading); font-size: calc(var(--mini) * 0.55); font-weight: 600; line-height: 1; color: var(--color-tile-ink); background: var(--color-tile); border-radius: 3px; box-shadow: inset 0 -2px 0 var(--color-tile-edge); transition: rotate var(--duration-normal) var(--ease-out); }
 
-.mini-word .mini-tile:nth-child(4n + 2) { background: var(--color-primary-bg); }
-.mini-word .mini-tile:nth-child(4n + 3) { background: var(--color-warning-bg); }
-.mini-word .mini-tile:nth-child(4n + 4) { background: var(--color-surface-inset); }
+.mini-more { align-self: center; color: var(--color-board-muted); }
 
-.card-title {
-  font-family: var(--font-heading);
-  font-size: 1.05rem;
-  font-variant: small-caps;
-}
-
-.card-link {
-  color: var(--color-text);
-}
-
+.card-body { display: flex; flex: 1; flex-direction: column; gap: 0.2rem; padding: var(--spacing-md); }
+.card-title { font-size: 1.15rem; padding-right: 3.6rem; }
+.card-title .card-link { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.card-level { position: absolute; right: var(--spacing-md); padding: 0.05rem 0.55rem; font-size: 0.875rem; font-weight: 600; line-height: 1.5; border-radius: 99px; }
+.card-level[data-level="1"] { color: var(--color-success); background: var(--color-success-bg); }
+.card-level[data-level="2"] { color: var(--color-warning-hover); background: var(--color-warning-bg); }
+.card-level[data-level="3"] { color: var(--color-copper-hover); background: var(--color-copper-bg); }
+.card-link { color: var(--color-text); text-decoration: none; }
 /* Stretched link: the whole card opens the reveal. */
-.card-link::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
+.card-link::after { content: ""; position: absolute; inset: 0; }
+.card-link:focus-visible { outline: none; }
+.gallery-card:has(.card-link:focus-visible) { outline: 3px solid var(--color-copper); outline-offset: 2px; }
+.card-source { display: none; font-weight: 600; color: var(--color-copper); }
+.gallery:has(#show-sources:checked) .card-source { display: block; }
+.card-meta { color: var(--color-text-muted); }
+/* Stars and "Kaldır" share the meta line, so every card has the same height. */
+/* The dot names the colour of the board. */
+.card-kind::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 0.4rem; background: var(--color-board); border-radius: 2px; }
+.card-foot { position: absolute; right: var(--spacing-md); bottom: 0.15rem; display: flex; align-items: center; gap: var(--spacing-xs); min-height: 36px; }
+.card-foot .btn { margin-right: -0.6rem; }
+.card-stars { color: var(--color-text-secondary); }
+.card-stars:empty { display: none; }
+.card-remove { position: relative; z-index: 1; }
+
+.card-play { display: none; }
+.gallery-card[data-solved] .card-mosaic { position: relative; }
+.gallery-card[data-solved] .card-mosaic::after { content: "✓"; position: absolute; top: 0.5rem; right: 0.5rem; width: 1.5rem; height: 1.5rem; font-weight: 700; line-height: 1.5rem; text-align: center; color: var(--color-tile-ink); background: #ffcf7d; border-radius: 50%; }
+
+/* The day's puzzle: same card, laid out wide. */
+.gallery-feature .card-title { font-size: 1.5rem; }
+@media (min-width: 700px) {
+  .gallery-feature .gallery-card { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); }
+  .gallery-feature .card-mosaic { --mini: min(3.6rem, calc((100cqi - 4rem - var(--mini-n, 1) * 3px) / var(--mini-n, 1))); gap: 10px 26px; min-height: 12rem; }
+  .gallery-feature .card-body { position: relative; flex-flow: row wrap; align-content: center; align-items: center; gap: 0.3rem 0.75rem; padding: var(--spacing-lg); }
+  .gallery-feature .card-title { font-size: clamp(1.5rem, 2.6vw, 2rem); padding: 0; }
+  .gallery-feature :is(.card-title, .card-source, .card-foot) { flex: 1 0 100%; }
+  .gallery-feature .card-level { position: static; order: 1; }
+  .gallery-feature .card-foot { position: static; order: 2; gap: var(--spacing-md); margin-top: var(--spacing-md); }
+  .gallery-feature .card-foot .btn { margin: 0; }
+  .gallery-feature .card-play { display: inline-flex; }
 }
 
-.card-link:focus-visible {
-  outline: none;
-}
+/* A long collection of your own would push the ready ones out of sight. */
+.gallery:has(#level-0:checked) #user-reveals:not(.user-reveals--all) .gallery-card:nth-child(n + 4) { display: none; }
+.gallery-section-head .btn-all-mine { margin-right: auto; }
+/* A level shows all of its own already. */
+.gallery:not(:has(#level-0:checked)) .btn-all-mine { display: none; }
 
-.gallery-card:has(.card-link:focus-visible) {
-  outline: 2px solid var(--color-copper);
-  outline-offset: 2px;
-}
+.gallery-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem; padding: var(--spacing-lg); text-align: center; color: var(--color-text-secondary); text-decoration: none; border: 1px dashed var(--color-border-heavy); border-radius: var(--radius-lg); }
+.gallery-add strong { font-family: var(--font-heading); font-size: 1.15rem; color: var(--color-primary); text-decoration: underline; text-underline-offset: 4px; }
+.gallery-add:hover { border-color: var(--color-primary); background: var(--color-surface); }
 
-.card-source {
-  display: none;
-  font-style: italic;
-  color: var(--color-text-secondary);
-}
+#user-reveals > .empty-state { padding: var(--spacing-lg); border: 1px dashed var(--color-border-heavy); border-radius: var(--radius-md); }
 
-.gallery:has(#show-sources:checked) .card-source {
-  display: block;
-}
-
-.card-meta {
-  font-size: 0.8rem;
-  color: var(--color-text-muted);
-}
-
-.card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  padding-top: var(--spacing-xs);
-}
-
-.card-stars {
-  font-size: 0.9rem;
-  color: var(--color-text-muted);
-}
-
-.card-remove {
-  position: relative;
-  z-index: 1;
-}
-
-@media (max-width: 480px) {
-  .reveal-stage {
-    padding: var(--spacing-lg) var(--spacing-sm);
-  }
+@media (max-width: 600px) {
+  .gallery-card[data-solved] .card-mosaic::after { display: none; } /* would cover a letter; the stars say it */
+  .result-actions { display: grid; grid-template-columns: repeat(2, 1fr); width: 100%; }
+  .result-actions > :is(.btn-next, .btn-next-puzzle) { grid-column: 1 / -1; }
+  .result-actions .btn { width: 100%; padding-inline: 0.4rem; font-size: 0.95rem; }
+  /* Title and "Kendini sına" share a line, so the puzzles start higher. */
+  .gallery-intro { display: contents; }
+  .gallery-head { gap: var(--spacing-sm); margin-bottom: var(--spacing-md); }
+  .gallery-head h1 { flex: 1 0 auto; }
+  .gallery-intro p { order: 1; flex: 1 0 100%; margin: 0; }
+  .gallery-filters { order: 2; }
+  .gallery-head .btn-kendini-sina { padding-inline: 0.9rem; }
+  .gallery-section-head { margin-top: var(--spacing-md); }
+  .gallery-grid { gap: 0.75rem; }
+  .card-mosaic { min-height: 0; --mini: min(1.5rem, calc((100cqi - 2rem - var(--mini-n, 1) * 3px) / var(--mini-n, 1))); padding: 0.85rem var(--spacing-md); }
+  .card-body { padding: 0.6rem var(--spacing-md); }
+  .gallery-card:has(.card-remove) .card-body { padding-bottom: 1.1rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tile:hover:not(:disabled) {
-    transform: none;
-  }
+  .tile:hover:not(:disabled) { transform: none; }
+  .gallery-card:hover .mini-tile:nth-child(n) { rotate: none; }
+}
+
+.reveal-howto { text-wrap: balance; }
+@media (max-width: 600px) {
+  .reveal-stage > .reveal-footer { top: 0.4rem; right: 0.4rem; }
+  .reveal-footer summary.btn { padding: 0; }
+  .reveal-footer summary.btn > span { display: none; }
+  .reveal-head { padding-inline: 2.4rem !important; }
+  .gallery-feature .card-foot { position: static; flex: 1 0 100%; gap: 0.75rem; margin-top: 0.5rem; }
+  .gallery-feature .card-play { display: inline-flex; flex: 1; margin: 0; }
+  .btn-kendini-sina { padding-inline: 0.75rem; }
+  /* One line: the ready puzzles come first here. */
+  .gallery-add { flex-direction: row; min-height: 44px; padding: 0; justify-content: flex-start; border: 0; }
+  .gallery-add span { display: none; }
+}
+@media (max-width: 480px) { .round-level { display: none; } } /* keeps the button beside the title */
+@media (max-width: 480px) { .round-summary > .btn { flex: 1 1 40%; } .round-summary > .btn-yeni-tur { flex-basis: 100%; } }
+/* A phone on its side: the whole board, field included, fits the height. */
+@media (max-height: 480px) and (min-width: 481px) {
+  .reveal-stage:not(.reveal-stage--solved) { --tile: min(2.3rem, calc((100cqi - var(--tile-n, 1) * 4px) / var(--tile-n, 1))); --slot: min(1.7rem, calc((100cqi - var(--slot-n, 1) * 4px) / var(--slot-n, 1))); gap: 0.5rem; padding-block: 0.75rem; }
+  .reveal-stage:not(.reveal-stage--solved) .reveal-howto { display: none; }
+  .reveal-main { padding-top: 0.5rem; }
+  .site-nav-inner { min-height: 48px; }
+  .reveal-stage:not(.reveal-stage--solved) :is(.reveal-tiles, .reveal-slots) { row-gap: 0.35rem; }
+  .reveal-title { font-size: 1.35rem; }
+  .reveal-note { margin-top: 0; font-size: 1rem; }
 }

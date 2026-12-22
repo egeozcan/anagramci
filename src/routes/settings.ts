@@ -1,5 +1,6 @@
 import { getMappings, saveMappings } from "../store/mappings";
-import { mappingEditor } from "../templates/components";
+import { letterUsage } from "../store/wordlists";
+import { mappingEditor, usageNote } from "../templates/components";
 
 function html(body: string, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(body, {
@@ -18,7 +19,14 @@ export async function handleSettingsRoute(req: Request): Promise<Response | null
   if (method === "GET" && getMappingMatch) {
     const wordListId = decodeURIComponent(getMappingMatch[1]);
     const mapping = getMappings(wordListId);
-    return html(mappingEditor(mapping.pairs, wordListId, mapping.version));
+    return html(mappingEditor(mapping.pairs, wordListId, mapping.version, (l) => letterUsage(wordListId, l)));
+  }
+
+  // GET /settings/mappings/:wordListId/usage?letter= — What a mapping being typed would reach
+  const usageMatch = path.match(/^\/settings\/mappings\/([^/]+)\/usage$/);
+  if (method === "GET" && usageMatch) {
+    const letter = (url.searchParams.get("letter") ?? "").trim().toLocaleLowerCase("tr-TR");
+    return html([...letter].length === 1 ? usageNote(letterUsage(decodeURIComponent(usageMatch[1]), letter)) : "");
   }
 
   // PUT /settings/mappings/:wordListId — Save mapping pairs
@@ -36,15 +44,18 @@ export async function handleSettingsRoute(req: Request): Promise<Response | null
     for (let i = 0; i < count; i++) {
       const from = (fromValues[i] as string).trim();
       const to = (toValues[i] as string).trim();
-      if (from && to) {
+      // The first mapping of a letter wins (the form refuses a second one).
+      if (from && to && from !== to && !pairs.some(([f]) => f === from)) {
         pairs.push([from, to]);
       }
     }
 
-    saveMappings(wordListId, pairs);
+    // An unchanged save must not bump the version: it would flag every old attempt as stale.
+    const changed = JSON.stringify(pairs) !== JSON.stringify(getMappings(wordListId).pairs);
+    if (changed) saveMappings(wordListId, pairs);
 
     const updated = getMappings(wordListId);
-    return html(mappingEditor(updated.pairs, wordListId, updated.version));
+    return html(mappingEditor(updated.pairs, wordListId, updated.version, (l) => letterUsage(wordListId, l), changed ? "Kaydedildi" : "Değişiklik yok"));
   }
 
   return null;

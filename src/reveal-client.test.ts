@@ -11,6 +11,16 @@ beforeAll(async () => {
 });
 
 describe("reveal.js pure helpers", () => {
+  test("missingLetters: only letters the tiles can't supply, counting repeats", () => {
+    expect(api.missingLetters(["k", "e", "l", "e"], ["e", "k", "l"])).toEqual(["e"]);
+    expect(api.missingLetters(["a", "b"], ["b", "a", "c"])).toEqual([]);
+  });
+
+  test("roundLine: score, then stars and title per puzzle", () => {
+    const round = { solved: 1, queue: ["a", "b"], results: { 0: { stars: 2, title: "Bir" }, 1: { stars: 0, title: "İki" } } };
+    expect(api.roundLine(round)).toBe("Anagramcı turu: 1/2\n⭐⭐ Bir\n⬛ İki");
+  });
+
   test("shortcuts: letters are guesses unless armed by Esc; Çöz never fires by accident", () => {
     // Focus fell to <body> after a click on the slots: 'harap' must type, not hint/forfeit.
     for (const k of ["h", "a", "r", "R", "n", "İ"]) expect(api.shortcutFor(k, false, false)).toBe("type");

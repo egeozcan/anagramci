@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { listSeeds, SAFE_SLUG } from "./store/reveals";
 import { buildPuzzle } from "./reveal-puzzle";
+import { homePageContent } from "./templates/components";
 
 describe("Seed puzzles", () => {
   const seeds = listSeeds();
@@ -22,5 +23,10 @@ describe("Seed puzzles", () => {
       expect(s.title?.length).toBeGreaterThan(0);
       expect(s.title!.toLocaleLowerCase("tr-TR")).not.toContain(s.sourceText.toLocaleLowerCase("tr-TR"));
     }
+  });
+
+  test("the home page never names a seed's source", () => {
+    const home = homePageContent([], [], new Map()).toLocaleLowerCase("tr-TR");
+    for (const s of seeds) expect(home).not.toContain(s.sourceText.toLocaleLowerCase("tr-TR"));
   });
 });

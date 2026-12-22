@@ -78,6 +78,9 @@ afterAll(() => {
 // 1. Home page
 // ---------------------------------------------------------------------------
 
+/** The suggestion chip of a word, whatever else marks it. */
+const chip = (w: string) => new RegExp(`<button type="submit" class="word-chip[^"]*">${w}</button>`);
+
 describe("Home page", () => {
   test("GET / returns 200 and contains Anagramci", async () => {
     const res = await fetch(`${BASE}/`);
@@ -291,6 +294,40 @@ describe("Multiple combinations", () => {
     expect(body).toContain("(2)");
   });
 
+  test("GET /attempts/:id/swaps lists what fits in place of a chosen word", async () => {
+    const made = await fetch(`${BASE}/attempts`, { method: "POST", body: new URLSearchParams({ sourceText: "kitap rafı", wordListId: "turkce_kelime_listesi" }) });
+    const path = made.headers.get("hx-redirect")!.split("?")[0];
+    await fetch(`${BASE}${path}/chosen`, { method: "PUT", body: new URLSearchParams({ ci: "0", word_0: "kitap" }) });
+    const res = await fetch(`${BASE}${path}/swaps?ci=0&i=0`);
+    const body = await res.text();
+    const offered = [...body.matchAll(/swap-word[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(res.status).toBe(200);
+    expect(offered.length).toBeGreaterThan(5);
+    for (const w of offered) for (const ch of w.replace(" ", "").normalize("NFD").replace("\u0302", "")) expect("kitap rafı").toContain(ch);
+    expect(offered).not.toContain("kitap");
+    expect((await fetch(`${BASE}${path}/swaps?ci=0&i=7`)).status).toBe(400);
+    await fetch(`${BASE}${path}`, { method: "DELETE" });
+  });
+
+  test("the page is titled after its text, escaped", async () => {
+    const made = await fetch(`${BASE}/attempts`, { method: "POST", body: new URLSearchParams({ sourceText: "</title><b>kara", wordListId: "turkce_kelime_listesi" }) });
+    const path = made.headers.get("hx-redirect")!.split("?")[0];
+    expect(await (await fetch(`${BASE}${path}`)).text()).toContain("<title>&lt;/title&gt;&lt;b&gt;kara - Anagramcı</title>");
+    await fetch(`${BASE}${path}`, { method: "DELETE" });
+  });
+
+  test("a late press (fits) adds the word only while its letters are left", async () => {
+    const made = await fetch(`${BASE}/attempts`, { method: "POST", body: new URLSearchParams({ sourceText: "kara kitap", wordListId: "turkce_kelime_listesi" }) });
+    const path = made.headers.get("hx-redirect")!.split("?")[0];
+    const choose = async (word: string) =>
+      (await fetch(`${BASE}${path}/choose`, { method: "POST", body: new URLSearchParams({ word, ci: "0", fits: "1" }) })).text();
+    const chosen = (body: string) => body.match(/class="chosen-word-item/g)?.length ?? 0;
+    expect(chosen(await choose("kitap"))).toBe(1);
+    expect(chosen(await choose("kitap"))).toBe(1);
+    expect(chosen(await choose("kara"))).toBe(2);
+    await fetch(`${BASE}${path}`, { method: "DELETE" });
+  });
+
   test("POST /attempts/:id/choose works on combination 1", async () => {
     const form = new FormData();
     form.set("word", "her");
@@ -369,7 +406,15 @@ describe("Settings mappings", () => {
     // Should contain the mapping editor
     expect(body).toContain("mapping-editor");
     // Version should be 0 for a new mapping
-    expect(body).toContain("Sürüm: 0");
+    expect(body).toContain('name="version" value="0"');
+  });
+
+  test("GET /settings/mappings/:wordListId/usage previews a letter, and nothing else", async () => {
+    const usage = async (letter: string) =>
+      (await fetch(`${BASE}/settings/mappings/${encodeURIComponent(testWordListId)}/usage?letter=${encodeURIComponent(letter)}`)).text();
+    expect(await usage("a")).not.toBe("");
+    expect(await usage("ab")).toBe("");
+    expect(await usage("<")).not.toContain("<<");
   });
 
   test("PUT /settings/mappings/:wordListId saves mapping pairs", async () => {
@@ -393,7 +438,7 @@ describe("Settings mappings", () => {
     // Should return updated editor
     expect(body).toContain("mapping-editor");
     // Version should now be 1
-    expect(body).toContain("Sürüm: 1");
+    expect(body).toContain('name="version" value="1"');
     // Should contain the saved pairs
     expect(body).toContain("ç");
     expect(body).toContain("ş");
@@ -407,7 +452,7 @@ describe("Settings mappings", () => {
 
     const body = await res.text();
     // Version should still be 1
-    expect(body).toContain("Sürüm: 1");
+    expect(body).toContain('name="version" value="1"');
     // Pairs should be present
     expect(body).toContain("ç");
     expect(body).toContain("ş");
@@ -434,7 +479,7 @@ describe("Settings mappings", () => {
 
     const body = await res.text();
     // Version should now be 2
-    expect(body).toContain("Sürüm: 2");
+    expect(body).toContain('name="version" value="2"');
     // All three pairs should be present
     expect(body).toContain("ğ");
   });
@@ -533,9 +578,9 @@ describe("Tamamla", () => {
     const hidden = await (await fetch(`${BASE}/attempts/${attemptId}/hide`, { method: "POST", body: hide })).text();
     try {
       expect(hidden).toContain('id="combination-0"');
-      expect(hidden).toContain("Gizlenenler (");
+      expect(hidden).toContain("Her yerde gizlenenler (");
       expect(words(hidden).flatMap((w) => w.split(" "))).not.toContain(target);
-      expect(hidden).not.toContain(`<button type="submit" class="word-chip">${target}</button>`);
+      expect(hidden).not.toMatch(chip(target));
     } finally {
       const restored = await (
         await fetch(`${BASE}/attempts/${attemptId}/hide?word=${encodeURIComponent(target)}&open=0`, { method: "DELETE" })
@@ -548,7 +593,6 @@ describe("Tamamla", () => {
 describe("Per-combination bans", () => {
   let attemptId: string;
   const words = (body: string) => [...body.matchAll(/data-words="([^"]*)"/g)].flatMap((m) => m[1].split(" "));
-  const chip = (w: string) => `<button type="submit" class="word-chip">${w}</button>`;
 
   beforeAll(async () => {
     const form = new FormData();
@@ -574,28 +618,28 @@ describe("Per-combination bans", () => {
 
     const banned = await ban(target, 1);
     expect(banned).toContain('id="combination-1"');
-    expect(banned).toContain("Bu çözümde yasaklananlar (1)");
+    expect(banned).toContain("Bu kombinasyonda gizlenenler (1)");
     expect(words(banned)).not.toContain(target);
-    expect(banned).not.toContain(chip(target));
+    expect(banned).not.toMatch(chip(target));
 
     const sugg1 = await (await fetch(`${BASE}/attempts/${attemptId}/suggestions?ci=1&q=${encodeURIComponent(target)}`)).text();
-    expect(sugg1).not.toContain(chip(target));
+    expect(sugg1).not.toMatch(chip(target));
 
     // other combinations are unaffected
     expect(words(await (await fetch(`${BASE}/attempts/${attemptId}/fill?ci=0`)).text())).toContain(target);
     const sugg0 = await (await fetch(`${BASE}/attempts/${attemptId}/suggestions?ci=0&q=${encodeURIComponent(target)}`)).text();
-    expect(sugg0).toContain(chip(target));
+    expect(sugg0).toMatch(chip(target));
 
     // deleting combination 0 shifts the ban along with combination 1 → 0
     const afterDelete = await (await fetch(`${BASE}/attempts/${attemptId}/combinations/0`, { method: "DELETE" })).text();
-    expect(afterDelete).toContain("Bu çözümde yasaklananlar (1)");
+    expect(afterDelete).toContain("Bu kombinasyonda gizlenenler (1)");
     expect(words(await (await fetch(`${BASE}/attempts/${attemptId}/fill?ci=0`)).text())).not.toContain(target);
     expect(words(await (await fetch(`${BASE}/attempts/${attemptId}/fill?ci=1`)).text())).toContain(target);
 
     const restored = await (
       await fetch(`${BASE}/attempts/${attemptId}/ban?word=${encodeURIComponent(target)}&ci=0`, { method: "DELETE" })
     ).text();
-    expect(restored).not.toContain("Bu çözümde yasaklananlar");
+    expect(restored).not.toContain("Bu kombinasyonda gizlenenler");
     expect(words(restored)).toContain(target);
   });
 
@@ -609,6 +653,58 @@ describe("Per-combination bans", () => {
 });
 
 describe("Validation", () => {
+  test("POST /attempts rejects a source without letters", async () => {
+    const body = new URLSearchParams({ sourceText: "123", wordListId: "turkce_kelime_listesi" });
+    expect((await fetch(`${BASE}/attempts`, { method: "POST", body, redirect: "manual" })).status).toBe(400);
+  });
+
+  test("saving unchanged mappings keeps the version", async () => {
+    const url = `${BASE}/settings/mappings/turkce_kelime_listesi`;
+    const versionOf = (html: string) => html.match(/name="version" value="(\d+)"/)![1];
+    const save = async () => versionOf(await (await fetch(url, { method: "PUT", body: new URLSearchParams([["from", "â"], ["to", "a"]]) })).text());
+    expect(await save()).toBe(await save());
+  });
+
+  test("a plain form post (no HTMX) still lands on the new attempt", async () => {
+    const body = new URLSearchParams({ sourceText: "yaz tatili", wordListId: "turkce_kelime_listesi" });
+    const res = await fetch(`${BASE}/attempts`, { method: "POST", body, redirect: "manual", headers: { Accept: "text/html" } });
+    expect(res.status).toBe(303);
+    const path = res.headers.get("Location")!;
+    const put = (words: string[]) => fetch(`${BASE}${path}/chosen`, { method: "PUT", body: new URLSearchParams([["ci", "0"], ...words.map((w, i) => [`word_${i}`, w])]) }).then((r) => r.text());
+    // An untouched attempt is continued, not duplicated.
+    const again = await fetch(`${BASE}/attempts`, { method: "POST", body: new URLSearchParams({ sourceText: "yaz tatili", wordListId: "turkce_kelime_listesi" }), redirect: "manual", headers: { Accept: "text/html" } });
+    expect(again.headers.get("Location")).toBe(`${path}?devam=1`);
+    // Re-spacing the source is not a celebration, and hand-typed non-words are marked.
+    const same = await put(["yaz", "tatili"]);
+    expect(same).toContain("panel-done--same");
+    expect(same).not.toContain("btn-sergile");
+    const real = await put(["tatil", "zayi"]);
+    expect(real).toContain("panel-done board\"");
+    expect(real).not.toContain("listede yok");
+    expect(await put(["zyt"])).toContain("listede yok");
+    await fetch(`${BASE}${path}`, { method: "DELETE" });
+  });
+
+  test("two remaining letters that make a word are a solution, not a dead end", async () => {
+    const created = await fetch(`${BASE}/attempts`, { method: "POST", body: new URLSearchParams({ sourceText: "gümüş kolye", wordListId: "turkce_kelime_listesi" }) });
+    const path = created.headers.get("HX-Redirect")!;
+    const choose = async (word: string) => (await fetch(`${BASE}${path}/choose`, { method: "POST", body: new URLSearchParams({ ci: "0", q: word }) })).text();
+    const block = await choose("gülüşmek");
+    expect(block).toContain('data-phrase="gülüşmek oy"');
+    expect(block).not.toContain("dead-end");
+    await fetch(`${BASE}${path}`, { method: "DELETE" });
+  });
+
+  test("Tamamla offers nothing while a chosen word doesn't fit the source", async () => {
+    const body = new URLSearchParams({ sourceText: "sabahattin ali", wordListId: "turkce_kelime_listesi" });
+    const path = (await fetch(`${BASE}/attempts`, { method: "POST", body, redirect: "manual" })).headers.get("HX-Redirect")!;
+    createdAttemptIds.push(decodeURIComponent(path.replace("/attempts/", "")));
+    await fetch(`${BASE}${path}/choose`, { method: "POST", body: new URLSearchParams({ word: "zil", ci: "0" }) });
+    const fill = await (await fetch(`${BASE}${path}/fill?ci=0`)).text();
+    expect(fill).toContain("“zil”");
+    expect(fill).not.toContain("fill-row");
+  });
+
   test("POST /attempts rejects unknown word list ids", async () => {
     const form = new FormData();
     form.set("sourceText", "abc");
@@ -672,7 +768,7 @@ describe("Vitrin", () => {
     const body = await (await fetch(`${BASE}/attempts/${attemptId}`)).text();
     expect(body).toContain("btn-sergile");
     expect(body).toContain('id="reveal-slot-0"');
-    expect(body).toContain("Çalışma Alanı");
+    expect(body).toContain("class=\"workspace\"");
     const other = await attemptWith("ebabil", ["bal"]);
     expect(await (await fetch(`${BASE}/attempts/${other}`)).text()).not.toContain("btn-sergile");
   });
@@ -753,7 +849,7 @@ describe("Vitrin", () => {
     expect(res.headers.get("Content-Disposition")).toBe(`attachment; filename="anagram-${slug}.html"`);
     const body = await res.text();
     for (const s of ["<style>", "<script>", "data-puzzle"]) expect(body).toContain(s);
-    for (const s of ["unpkg.com/htmx", "/static/", "hx-"]) expect(body).not.toContain(s);
+    for (const s of ["vendor/htmx", "/static/", "hx-"]) expect(body).not.toContain(s);
     expect(body.toLocaleLowerCase("tr-TR")).not.toContain("zebra");
   });
 

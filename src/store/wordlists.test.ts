@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadWordLists, getWordList, listWordLists } from "./wordlists";
+import { loadWordLists, getWordList, listWordLists, wordSignals } from "./wordlists";
 
 describe("Word List Store", () => {
   test("loads word lists from directory", async () => {
@@ -23,4 +23,12 @@ describe("Word List Store", () => {
     const wl = getWordList("nonexistent");
     expect(wl).toBeNull();
   });
+});
+
+test("wordSignals: words others are built on are familiar; rarer letters make better starters", () => {
+  const { familiarity, starter } = wordSignals(["deniz", "denizci", "deniz feneri", "kala", "kalay", "kalas", "jant", "jantlı", "jantsız", "açabilmek"]);
+  expect(familiarity("açabilmek")).toBe(0);
+  expect(familiarity("deniz")).toBeGreaterThan(familiarity("fener"));
+  expect(familiarity("deniz kala")).toBe(Math.min(familiarity("deniz"), familiarity("kala")));
+  expect(starter("jant")).toBeGreaterThan(starter("kala"));
 });

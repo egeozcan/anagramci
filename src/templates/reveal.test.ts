@@ -36,6 +36,25 @@ describe("revealStage", () => {
   const p = puzzleOf(r);
   const page = revealLayout({ title: r.title!, body: revealStage(r, p) });
 
+  test("removing an untitled card asks about its words, which tell it apart", () => {
+    const r = reveal({ title: undefined });
+    expect(galleryContent([r], [])).toContain(`hx-confirm="“${r.words.join(" ")}” vitrinden`);
+  });
+
+  test("the board colour follows the subject, on the card and on the puzzle", () => {
+    const r = reveal({ note: "Şehir" });
+    expect(galleryContent([r], [])).toContain('data-kind="yer"');
+    expect(galleryContent([reveal({ note: "Yazar" })], [])).not.toContain("data-kind");
+  });
+
+  test("one ready puzzle leads the gallery each day and is not listed twice", () => {
+    const seeds = ["hazir2", "hazir3", "hazir4", "hazir5"].map((slug) => reveal({ slug, seed: true }));
+    const html = galleryContent([], seeds);
+    expect(html).toContain("Günün bulmacası");
+    for (const s of seeds) expect(html.split(`<article class="gallery-card" data-slug="${s.slug}"`).length).toBe(2);
+    expect(galleryContent([], seeds.slice(0, 1))).not.toContain("Günün bulmacası");
+  });
+
   test("source never appears outside the payload", () => {
     const lower = page.toLocaleLowerCase("tr-TR");
     expect(lower).not.toContain("zebra");
@@ -78,7 +97,7 @@ describe("revealStage", () => {
     expect(html).toContain("<script>");
     expect(html).not.toContain("/static/");
     expect(html).not.toContain("hx-");
-    expect(html).not.toContain("unpkg.com/htmx");
+    expect(html).not.toContain("vendor/htmx");
   });
 });
 
