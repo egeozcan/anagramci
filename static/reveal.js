@@ -45,6 +45,40 @@
     return s;
   }
 
+  // On the page itself stars match the board; emoji are for the copied text.
+  function starNode(n) {
+    var el = document.createElement("span");
+    el.className = "stars";
+    el.setAttribute("role", "img");
+    el.setAttribute("aria-label", "3 üzerinden " + n + " yıldız");
+    for (var i = 0; i < 3; i++) {
+      var s = document.createElement("span");
+      s.className = i < n ? "star star--on" : "star";
+      el.appendChild(s);
+    }
+    return el;
+  }
+
+  // Letters of a guess that the open tiles can't supply ([] = spellable).
+  function missingLetters(letters, available) {
+    var pool = available.slice();
+    return letters.filter(function (l) {
+      var at = pool.indexOf(l);
+      if (at < 0) return true;
+      pool.splice(at, 1);
+      return false;
+    });
+  }
+
+  // One line per puzzle; titles only, so sharing it spoils nothing.
+  function roundLine(round) {
+    var lines = round.queue.map(function (_, i) {
+      var res = (round.results || {})[i] || { stars: 0, title: "?" };
+      return (res.stars ? "⭐".repeat(res.stars) : "⬛") + " " + res.title;
+    });
+    return "Anagramcı turu: " + round.solved + "/" + round.queue.length + "\n" + lines.join("\n");
+  }
+
   // locks: per source word "player" | "hint" | null
   function resultLine(title, locks, r) {
     var squares = locks.map(function (l) { return l === "player" ? "🟩" : l === "hint" ? "🟨" : "⬛"; }).join("");
@@ -73,14 +107,14 @@
     return arr;
   }
 
-  // Round queue: not-yet-3-starred first (shuffled), then the rest, capped.
+  // Round queue: never solved first, then without 3 stars, then the rest; capped.
   function buildQueue(slugs, bestOf, cap) {
-    var open = [], done = [];
+    var fresh = [], open = [], done = [];
     for (var i = 0; i < slugs.length; i++) {
       var b = bestOf(slugs[i]);
-      (b && b.stars === 3 ? done : open).push(slugs[i]);
+      (!b ? fresh : b.stars === 3 ? done : open).push(slugs[i]);
     }
-    return shuffle(open).concat(shuffle(done)).slice(0, cap || 7);
+    return shuffle(fresh).concat(shuffle(open), shuffle(done)).slice(0, cap || 7);
   }
 
   // Enter with the whole answer typed (any spacing) solves every open word,
@@ -196,7 +230,7 @@
     shortcutFor: shortcutFor, spentTiles: spentTiles, canHint: canHint, flashCopied: flashCopied,
     normalizeGuess: normalizeGuess, stars: stars, starText: starText, resultLine: resultLine,
     decodePuzzle: decodePuzzle, betterThan: betterThan, buildQueue: buildQueue,
-    streamSolves: streamSolves, scoreRound: scoreRound, parseLive: parseLive,
+    streamSolves: streamSolves, missingLetters: missingLetters, roundLine: roundLine, scoreRound: scoreRound, parseLive: parseLive,
   };
   if (typeof document === "undefined") {
     globalThis.__anagramciReveal = api;
@@ -210,6 +244,7 @@
   var BEST = "anagramci:best:";
   var STREAK = "anagramci:bestStreak";
   var ROUND = "anagramci:oyun";
+  var HALF = "anagramci:yarim:"; // an unfinished puzzle outside a round
 
   function store(kind) {
     try {
@@ -234,6 +269,7 @@
 
   function bestOf(slug) { return readJson(local, BEST + slug); }
 
+  var finePointer = !!(window.matchMedia && window.matchMedia("(pointer: fine)").matches);
   var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---------------------------------------------------------------------
@@ -249,14 +285,15 @@
       var ta = document.createElement("textarea");
       ta.readOnly = true;
       ta.value = text;
-      ta.rows = Math.min(4, text.split("\n").length + 1);
+      ta.rows = Math.min(10, text.split("\n").length + 1);
       var hint = document.createElement("small");
-      hint.textContent = "Kopyalamak için Ctrl/⌘+C";
+      hint.textContent = finePointer ? "Kopyalamak için Ctrl/⌘+C" : "Kopyalamak için basılı tut";
       wrap.appendChild(ta);
       wrap.appendChild(hint);
       button.insertAdjacentElement("afterend", wrap);
       ta.focus();
       ta.select();
+      ta.scrollTop = 0;
     }
     try {
       navigator.clipboard.writeText(text).then(function () { flashCopied(button); }, fallback);
@@ -335,9 +372,11 @@
     var tileRow = stage.querySelector(".reveal-tiles");
     var input = stage.querySelector(".guess-input");
     var form = stage.querySelector(".guess-form");
+    var backBtn = stage.querySelector(".btn-tap-back");
     var hintBtn = stage.querySelector(".btn-hint");
     var solveBtn = stage.querySelector(".btn-solve");
     var missEl = stage.querySelector(".miss-count");
+    var worthEl = stage.querySelector(".worth");
     var feedback = stage.querySelector(".reveal-feedback");
     var result = stage.querySelector(".reveal-result");
     var nextBtn = stage.querySelector(".btn-next");
@@ -353,10 +392,9 @@
     var seenAnswer = false;
     // Desktop: keep typing landing in the guess field after a tile/button
     // click. Touch: don't pop the virtual keyboard on every tap.
-    var finePointer = !!(window.matchMedia && window.matchMedia("(pointer: fine)").matches);
 
     function reset() {
-      state = { misses: 0, hints: 0, locked: {}, hinted: {}, tapStack: [], solved: false, by: "play", staleMiss: false };
+      state = { tried: [], misses: 0, hints: 0, locked: {}, hinted: {}, tapStack: [], solved: false, by: "play", staleMiss: false };
     }
 
     function keepTyping() {
@@ -379,7 +417,7 @@
         words[w].forEach(function (c) {
           var el = slotEls[c];
           if (cells[c].f) return;
-          el.classList.remove("slot--locked", "slot--hintlocked", "slot--hinted", "slot--solved");
+          el.classList.remove("slot--draft", "slot--locked", "slot--hintlocked", "slot--hinted", "slot--solved");
           if (state.solved) { el.textContent = cells[c].g; el.classList.add("slot--solved"); }
           else if (lock) { el.textContent = cells[c].g; el.classList.add(lock === "hint" ? "slot--hintlocked" : "slot--locked"); }
           else if (state.hinted[c]) { el.textContent = cells[c].g; el.classList.add("slot--hinted"); }
@@ -387,6 +425,7 @@
         });
       }
       stage.classList.toggle("reveal-stage--solved", state.solved);
+      if (state.solved) stage.classList.remove("reveal-stage--typing");
     }
 
     function renderTiles() {
@@ -399,15 +438,57 @@
         tile.classList.toggle("tile--used", !!used[t] && !isSpent);
         tile.disabled = isSpent || state.solved;
       });
+      renderDraft();
+    }
+
+    function worthAfter(misses, hints) {
+      return stars({ by: "play", misses: state.misses + misses, hints: state.hints + hints });
+    }
+
+    // After the first miss, and right before one that costs: when misses start to cost.
+    function nextPrice() {
+      var more = 1;
+      while (more < 9 && worthAfter(more, 0) === worthAfter(0, 0)) more++;
+      return more < 9 && (more === 1 || state.misses === 1) ? ", " + (state.misses + more) + ". ıskada −1 ★" : "";
     }
 
     function renderControls() {
       missEl.textContent = state.misses;
+      // What solving it now would earn, so the price of a miss or a hint shows.
+      var worth = worthAfter(0, 0);
+      if (worthEl.dataset.stars !== String(worth)) {
+        worthEl.dataset.stars = worth;
+        worthEl.replaceChildren(starNode(worth));
+      }
       var more = canHint(state.hints, unlockedWords().length);
       hintBtn.disabled = !more || state.solved;
-      hintBtn.textContent = more ? "İpucu " + state.hints + "/3" : "İpucu yok";
+      // The price, while there is one; the last hint costs nothing more.
+      hintBtn.textContent = !more ? "İpucu bitti" : worthAfter(0, 1) < worthAfter(0, 0) ? "İpucu (−1 ★)" : "İpucu (ücretsiz)";
+      hintBtn.title = more ? (3 - state.hints) + " ipucu kaldı. Kısayol: Esc, sonra H" : state.hints < 3 ? "Son kelimede ipucu yok" : "";
       solveBtn.disabled = state.solved;
       input.disabled = state.solved;
+    }
+
+    // Show the word being typed, faintly, in the closest gap, and mark the others it could still be.
+    function renderDraft() {
+      backBtn.disabled = state.solved || !input.value;
+      stage.querySelectorAll(".slot--draft").forEach(function (el) { el.classList.remove("slot--draft"); el.textContent = ""; });
+      var typed = state.solved || state.staleMiss ? [] : Array.from(input.value.trim().split(/\s+/).pop());
+      if (!typed.length) return;
+      var gaps = unlockedWords().map(function (w) {
+        return words[w].filter(function (c) { return !cells[c].f; });
+      }).filter(function (gap) {
+        return gap.length >= typed.length && typed.every(function (ch, i) {
+          return !state.hinted[gap[i]] || normalizeGuess(ch, puzzle.map).join("") === cells[gap[i]].n;
+        });
+      }).sort(function (a, b) { return a.length - b.length; });
+      gaps.forEach(function (gap, g) {
+        typed.forEach(function (ch, i) {
+          if (state.hinted[gap[i]]) return;
+          slotEls[gap[i]].textContent = g ? "" : ch.toLocaleUpperCase("tr-TR");
+          slotEls[gap[i]].classList.add("slot--draft");
+        });
+      });
     }
 
     function render() { renderSlots(); renderTiles(); renderControls(); }
@@ -439,6 +520,19 @@
     function lock(w, by) {
       state.locked[w] = by;
       pop(w);
+    }
+
+    // The anagram's own words, as normalized letters.
+    var shownText = Array.prototype.map.call(stage.querySelectorAll(".reveal-word"), function (g) {
+      return g.textContent.replace(/\s+/g, "");
+    }).join(" ").toLocaleLowerCase("tr-TR");
+    var shownWords = tileGroups.map(function (g) {
+      return g.map(function (t) { return cells[puzzle.charMap[t]]; })
+        .filter(function (c) { return !c.f; }).map(function (c) { return c.n; }).join("");
+    });
+
+    function openLetters() {
+      return unlockedWords().map(function (w) { return wordLetters[w]; }).join("").split("");
     }
 
     function findWord(letters) {
@@ -473,12 +567,41 @@
       var left = [];
       var hits = [];
       var missed = false;
+      var note = "";
       toks.forEach(function (tok) {
         var letters = normalizeGuess(tok, pairs).join("");
         if (!letters) return;
         var w = findWord(letters);
         if (w >= 0) { lock(w, "player"); hits.push(tok); }
-        else { state.misses++; left.push(tok); missed = true; }
+        else if (words.some(function (_, i) { return state.locked[i] && wordLetters[i] === letters; })) {
+          note = "“" + tok + "” zaten yerinde";
+          left.push(tok);
+          missed = true;
+        }
+        else {
+          // Only a guess that could have been right costs a miss.
+          var lacking = missingLetters(normalizeGuess(tok, pairs), openLetters());
+          if (lacking.length) {
+            var uniq = lacking.filter(function (l, i) { return lacking.indexOf(l) === i; });
+            var absent = uniq.filter(function (l) { return openLetters().indexOf(l) < 0; });
+            var list = (absent.length ? absent : uniq).join(", ").toLocaleUpperCase("tr-TR");
+            note = absent.length ? "Taşlarda yok: " + list : "Taşlarda bu kadar çok " + list + " yok";
+          } else if (shownWords.indexOf(letters) >= 0) {
+            note = "“" + tok + "” taşlarda zaten var";
+          } else if (state.tried.indexOf(letters) >= 0) {
+            note = "“" + tok + "” kelimesini denedin";
+          } else if (!unlockedWords().some(function (w) { return wordLetters[w].length === letters.length; })) {
+            note = letters.length + " harfli boş yer yok";
+          } else {
+            if (letters.length > 2 && unlockedWords().some(function (w) { return wordLetters[w].indexOf(letters) === 0; })) {
+              note = "Iska, “" + tok + "” ile başlıyor";
+            }
+            state.tried.push(letters);
+            state.misses++;
+          }
+          left.push(tok);
+          missed = true;
+        }
       });
       input.value = left.join(" ");
       // Leave the miss selected so the next keystroke or tap replaces it
@@ -486,7 +609,7 @@
       state.staleMiss = missed;
       if (missed) {
         shake();
-        say("Iska: " + left.join(" "));
+        say(note || "Iska: " + left.join(" ") + nextPrice());
         // select() focuses: on touch that would pop the keyboard over the tiles.
         if (finePointer || document.activeElement === input) input.select();
       }
@@ -498,6 +621,7 @@
       var open = unlockedWords();
       if (state.solved || !canHint(state.hints, open.length)) return;
       state.hints++;
+      if (state.staleMiss) { input.value = ""; state.staleMiss = false; }
       if (state.hints === 1 || state.hints === 2) {
         open.forEach(function (w) {
           var letters = words[w].filter(function (c) { return !cells[c].f; });
@@ -515,6 +639,21 @@
         say("İpucu: en uzun kelime yerleşti");
       }
       afterChange();
+    }
+
+    // Giving up can't be undone, so the first press only asks.
+    var askTimer;
+    function askSolve() {
+      if (solveBtn.dataset.asking) { stopAsking(); say(""); return reveal("coz"); }
+      solveBtn.dataset.asking = "1";
+      solveBtn.textContent = "Emin misin?";
+      say("Bir daha basınca açılır");
+      askTimer = setTimeout(function () { stopAsking(); say(""); }, 4000);
+    }
+    function stopAsking() {
+      clearTimeout(askTimer);
+      delete solveBtn.dataset.asking;
+      solveBtn.textContent = "Cevabı göster";
     }
 
     // ---- Reveal: FLIP flight of each tile to its source slot -------------
@@ -548,6 +687,8 @@
       input.blur();
       renderControls();
       stage.classList.add("reveal-stage--flying");
+      // The board keeps its size, so the answer lands on it instead of shrinking it.
+      stage.style.minHeight = finePointer ? stage.offsetHeight + "px" : "";
       // Glyphs go in now (stable slot boxes) but stay transparent under
       // --flying, so the landing tiles appear to write the source themselves.
       for (var c in slotEls) if (!cells[c].f) slotEls[c].textContent = cells[c].g;
@@ -574,7 +715,7 @@
           [{ transform: "translate(0,0) scale(1)", rotate: getComputedStyle(tile).rotate || "0deg", opacity: 1 },
            { transform: "translate(0,-6px) scale(1.04)", rotate: "0deg", opacity: 1, offset: 0.15 },
            { transform: "translate(" + dx + "px," + dy + "px) scale(" + s + ")", rotate: "0deg", opacity: 1 }],
-          { duration: 600, delay: puzzle.charMap[t] * 35, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "both" }
+          { duration: 600, delay: puzzle.charMap[t] * Math.min(35, 900 / cells.length), easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "both" }
         ));
       });
       flight = { anims: anims, width: window.innerWidth };
@@ -600,18 +741,32 @@
       return r;
     }
 
+    var answer = cells.reduce(function (text, c, i) {
+      return text + (i && c.w !== cells[i - 1].w ? " " : "") + c.g;
+    }, "");
+
     function showResult() {
       var r = { by: state.by, misses: state.misses, hints: state.hints };
       var n = stars(r);
       var locks = words.map(function (_, w) { return state.locked[w] || null; });
-      stage.querySelector(".result-score").textContent = "Karışım %" + puzzle.score;
+      var mixed = stage.querySelector(".result-score");
+      mixed.textContent = "Taşlarda “" + shownText + "” yazıyordu";
+      mixed.title = "Karışım %" + puzzle.score + " (0 = hiç, 100 = tamamen ters)";
       stage.querySelector(".result-line").textContent = state.by === "coz"
-        ? "Çözüldü · " + state.misses + " ıska · " + state.hints + " ipucu"
-        : "Bildin! " + starText(n) + " · " + state.misses + " ıska · " + state.hints + " ipucu";
+        ? "Cevaba baktın"
+        : "Bildin! " + state.misses + " ıska, " + state.hints + " ipucu";
+      if (state.by !== "coz") stage.querySelector(".result-line").prepend(starNode(n));
       stage._resultText = resultLine(title, locks, r);
       result.hidden = false;
+      // Let the board settle to what is left on it.
+      var tall = stage.offsetHeight;
+      stage.style.minHeight = "";
+      if (!reduceMotion && stage.animate && tall > stage.offsetHeight) {
+        stage.animate([{ minHeight: tall + "px" }, { minHeight: stage.offsetHeight + "px" }], { duration: 380, easing: "ease-out" });
+      }
 
       var best = { stars: n, misses: state.misses, hints: state.hints };
+      if (local) local.removeItem(HALF + slug);
       // A Çöz is not a solve: it never becomes the stored best.
       if (!seenAnswer && state.by !== "coz" && betterThan(best, bestOf(slug))) writeJson(local, BEST + slug, best);
       seenAnswer = true;
@@ -619,6 +774,7 @@
       var round = roundState();
       if (round) {
         if (scoreRound(round, round.idx, state.by, n)) {
+          (round.results = round.results || {})[round.idx] = { stars: n, title: title, answer: answer }; // 0 stars = looked at the answer
           writeJson(session, ROUND, round);
           var allTime = readJson(local, STREAK) || 0;
           if (round.bestStreakRound > allTime) writeJson(local, STREAK, round.bestStreakRound);
@@ -628,35 +784,48 @@
         else renderSummary(summary, round);
       }
       // reveal() blurred the input; land keyboard / screen-reader users on the result.
-      var primary = (!nextBtn.hidden && nextBtn) || stage.querySelector(".btn-copy-result");
+      var primary = (!nextBtn.hidden && nextBtn) || stage.querySelector(".btn-next-puzzle, .round-summary:not([hidden]) .btn-yeni-tur") || stage.querySelector(".btn-copy-result");
       if (primary) primary.focus({ preventScroll: true });
+      if (!summary.hidden && stage.getBoundingClientRect().top < 0) stage.scrollIntoView({ block: "start" });
     }
 
-    // Play mode: misses, hints and placed words survive a reload of an unscored puzzle.
+    // Misses, hints and placed words survive a reload of an unscored puzzle:
+    // in a round with the round, otherwise for as long as it stays unfinished.
     function saveLive() {
       if (state.solved) return;
       var round = roundState();
-      if (!round || (round.done && round.done[round.idx])) return;
-      round.live = {
+      if (round && round.done && round.done[round.idx]) return;
+      var live = {
         slug: slug, misses: state.misses, hints: state.hints, locked: state.locked,
-        hinted: Object.keys(state.hinted).map(Number),
+        hinted: Object.keys(state.hinted).map(Number), tried: state.tried,
       };
-      writeJson(session, ROUND, round);
+      if (round) {
+        round.live = live;
+        writeJson(session, ROUND, round);
+      } else if (!seenAnswer && (live.misses || live.hints || Object.keys(live.locked).length)) {
+        writeJson(local, HALF + slug, live);
+      }
     }
 
     function restoreLive(round) {
-      var live = round.live;
-      if (!live || live.slug !== slug || (round.done && round.done[round.idx])) return;
+      var live = round ? round.live : readJson(local, HALF + slug);
+      if (!live || live.slug !== slug || (round && round.done && round.done[round.idx])) return;
+      if (Array.isArray(live.tried)) state.tried = live.tried.map(String);
       var saved = parseLive(live, words.length);
       state.misses = saved.misses;
       state.hints = saved.hints;
       state.locked = saved.locked;
       state.hinted = saved.hinted;
+      if (!round) say("Kaldığın yerdesin");
     }
 
     function renderPlayBar(round) {
       playBar.hidden = false;
-      playBar.textContent = "Bulmaca " + (round.idx + 1) + "/" + round.queue.length + " · Seri " + round.streak;
+      playBar.textContent = "Bulmaca " + (round.idx + 1) + "/" + round.queue.length + " · Seri " + round.streak + " ";
+      var quit = document.createElement("a");
+      quit.href = "/vitrin";
+      quit.textContent = "Turdan çık";
+      playBar.appendChild(quit);
     }
 
     function next() {
@@ -676,7 +845,7 @@
       tiles.forEach(function (tile, t) {
         tile.animate(
           [{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "translateY(0)" }],
-          { duration: 320, delay: t * 30, easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)", fill: "backwards" }
+          { duration: 320, delay: t * Math.min(30, 700 / tiles.length), easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)", fill: "backwards" }
         );
       });
     }
@@ -692,7 +861,7 @@
       say("");
       render();
       entrance();
-      input.focus();
+      input.focus({ preventScroll: true });
     }
 
     // ---- Events ----------------------------------------------------------
@@ -700,17 +869,36 @@
     // Document-level delegation (CLAUDE.md), scoped to this stage.
     document.addEventListener("submit", function (e) {
       if (e.target !== form) return;
-      e.preventDefault(); submit(true); keepTyping();
+      e.preventDefault();
+      if (input.value.trim()) submit(true);
+      else if (!state.solved) say("Önce bir kelime yaz");
+      keepTyping();
     });
 
     document.addEventListener("input", function (e) {
       if (e.target !== input) return;
+      say(""); // it was about the previous guess
       state.staleMiss = false;
       // One sync rule: any keyboard edit clears the tap marks.
       if (state.tapStack.length) { state.tapStack = []; renderTiles(); }
       // Space checks the word (works with virtual keyboards, which don't send key codes).
       if (/\s$/.test(input.value) && e.inputType !== "insertFromPaste") submit(false);
+      renderDraft();
     });
+
+    // Typing with a phone keyboard open leaves little room: make the board fit.
+    // Losing focus alone changes nothing, or a tapped tile would move away.
+    var view = window.visualViewport;
+    function fitKeyboard() {
+      var typing = !state.solved && view.height < 560 && (document.activeElement === input || stage.classList.contains("reveal-stage--typing"));
+      if (typing === stage.classList.contains("reveal-stage--typing")) return;
+      stage.classList.toggle("reveal-stage--typing", typing);
+      if (typing) stage.scrollIntoView({ block: "start" });
+    }
+    if (view) {
+      view.addEventListener("resize", fitKeyboard);
+      input.addEventListener("focus", fitKeyboard);
+    }
 
     document.addEventListener("keydown", function (e) {
       if (e.target === input && e.key === "Escape") { input.blur(); shortcutsArmed = true; }
@@ -725,6 +913,7 @@
         var t = parseInt(tile.dataset.ti, 10);
         if (state.tapStack.indexOf(t) >= 0) return keepTyping();
         if (state.staleMiss) { input.value = ""; state.staleMiss = false; }
+        say("");
         state.tapStack.push(t);
         input.value += tile.textContent.toLocaleLowerCase("tr-TR");
         renderTiles();
@@ -740,9 +929,8 @@
         state.staleMiss = false;
         renderTiles();
         keepTyping();
-      } else if (e.target.closest(".btn-tap-space")) { submit(false); keepTyping(); }
-      else if (e.target.closest(".btn-hint")) { hint(); keepTyping(); }
-      else if (e.target.closest(".btn-solve")) reveal("coz");
+      } else if (e.target.closest(".btn-hint")) { hint(); keepTyping(); }
+      else if (e.target.closest(".btn-solve")) askSolve();
       else if (e.target.closest(".btn-replay")) replay();
       else if (e.target.closest(".btn-next")) next();
       else if (e.target.closest(".btn-copy-result")) copy(stage._resultText || "", e.target.closest(".btn-copy-result"));
@@ -764,19 +952,20 @@
       // default action would then insert the letter there and cost a miss.
       e.preventDefault();
       if (act === "hint") hint();
-      else if (act === "coz") reveal("coz");
+      else if (act === "coz") askSolve();
       else if (act === "replay") replay();
       else if (act === "next") next();
     });
 
     reset();
     var round = roundState();
-    if (round) restoreLive(round);
+    restoreLive(round);
     render();
     if (round) renderPlayBar(round);
     // Reloaded mid-flight after the last word: finish (and score) the round.
-    if (round && words.length && !unlockedWords().length) reveal("play");
+    if (words.length && !unlockedWords().length) reveal("play");
     else entrance();
+    keepTyping();
   }
 
   // ---------------------------------------------------------------------
@@ -786,37 +975,120 @@
   function renderSummary(container, round) {
     container.hidden = false;
     container.innerHTML = "";
+    var head = document.createElement("h2");
+    head.textContent = round.solved === round.queue.length ? "Hepsini bildin!" : "Tur bitti";
+    var score = document.createElement("p");
+    score.className = "round-score";
+    score.textContent = round.solved + " / " + round.queue.length;
+    var list = document.createElement("ol");
+    list.className = "round-results";
+    round.queue.forEach(function (_, i) {
+      var li = document.createElement("li");
+      var res = (round.results || {})[i] || { stars: 0, title: "Kaldırılmış bulmaca" };
+      li.className = res.stars ? "round-result" : "round-result round-result--missed";
+      var name = document.createElement("span");
+      name.textContent = res.title;
+      if (res.answer) {
+        var text = document.createElement("small");
+        text.textContent = res.answer;
+        name.appendChild(text);
+      }
+      li.appendChild(name);
+      if (res.stars) li.appendChild(starNode(res.stars));
+      else if ((round.results || {})[i]) {
+        var gaveUp = document.createElement("span");
+        gaveUp.textContent = "Cevaba baktın";
+        li.appendChild(gaveUp);
+      }
+      list.appendChild(li);
+    });
     var p = document.createElement("p");
     p.className = "round-summary-text";
-    p.textContent = "Tur bitti: " + round.solved + "/" + round.queue.length + " bildin · ⭐ " + round.stars + " · En iyi seri: " + round.bestStreakRound;
+    p.textContent = round.solved
+      ? round.stars + " yıldız topladın. En uzun serin " + round.bestStreakRound + "."
+      : "Bu sefer olmadı. Yeni turda sorular yeniden karışır.";
     var back = document.createElement("a");
     back.className = "btn btn-secondary";
     back.href = "/vitrin";
     back.textContent = "Vitrine dön";
+    var copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "btn btn-secondary btn-copy";
+    copy.textContent = "Turu kopyala";
+    copy.dataset.copy = roundLine(round);
     var again = document.createElement("button");
     again.type = "button";
     again.className = "btn btn-primary btn-yeni-tur";
     again.textContent = "Yeni tur";
-    container.appendChild(p);
-    container.appendChild(back);
-    container.appendChild(again);
+    [head, score, list, p, again, copy, back].forEach(function (el) { container.appendChild(el); });
   }
 
+  // The share menu floats over the board: any press elsewhere, or Esc, closes it.
+  function closeShare(e) {
+    var menu = document.querySelector(".share-menu[open]");
+    if (!menu || (e.key ? e.key !== "Escape" : menu.contains(e.target))) return;
+    menu.open = false;
+    if (e.key) menu.querySelector("summary").focus();
+  }
+  // It opens downwards, off the controls; bring it into view when the board ends low.
+  document.addEventListener("toggle", function (e) {
+    if (e.target.matches(".share-menu .share-more[open]")) e.target.scrollIntoView({ block: "nearest" });
+    if (e.target.matches(".share-menu[open]")) e.target.querySelector(".send-panel-body").scrollIntoView({ block: "nearest" });
+  }, true);
+  document.addEventListener("click", closeShare);
+  document.addEventListener("keydown", closeShare);
+
   document.addEventListener("click", function (e) {
-    if (e.target.closest(".btn-yeni-tur")) {
+    if (e.target.closest(".btn-all-mine")) {
+      document.getElementById("user-reveals").classList.add("user-reveals--all");
+      e.target.hidden = true;
+    } else if (e.target.closest(".btn-yeni-tur")) {
       var round = readJson(session, ROUND);
       if (round && round.queue) startRound(round.pool || round.queue);
     } else if (e.target.closest(".btn-kendini-sina")) {
-      var cards = document.querySelectorAll(".gallery-card[data-slug]");
-      var slugs = [];
-      for (var j = 0; j < cards.length; j++) slugs.push(cards[j].dataset.slug);
-      startRound(slugs);
+      startRound(roundCards());
     }
   });
 
+  // The round asks what the filters show. You know the answers to your own
+  // anagrams; they are used only when there is nothing else.
+  function roundCards() {
+    var all = Array.prototype.slice.call(document.querySelectorAll(".gallery-card[data-slug]"));
+    var shown = all.filter(function (c) { return c.getClientRects().length > 0; });
+    if (!shown.length) shown = all;
+    var ready = shown.filter(function (c) { return !c.closest("#user-reveals"); });
+    return (ready.length ? ready : shown).map(function (c) { return c.dataset.slug; });
+  }
+
+  var ROUND_SIZE = 7;
+
+  function nameRound() {
+    var btn = document.querySelector(".btn-kendini-sina");
+    var level = document.querySelector(".level-filter :checked");
+    if (!btn || !level) return;
+    btn.textContent = "Kendini sına";
+    if (level.id !== "level-0") {
+      var named = document.createElement("span");
+      named.className = "round-level";
+      named.textContent = ": " + level.parentNode.textContent.trim();
+      btn.appendChild(named);
+    }
+    btn.append(", " + Math.min(ROUND_SIZE, roundCards().length) + " soru");
+    // One flex item: the button's gap would split the sentence.
+    var label = document.createElement("span");
+    label.append.apply(label, Array.from(btn.childNodes));
+    btn.replaceChildren(label);
+    var cards = document.querySelectorAll(".gallery-card[data-slug]");
+    var match = level.id === "level-0" ? cards : document.querySelectorAll('.gallery-card[data-level="' + level.id.slice(6) + '"]');
+    document.getElementById("gallery-count").textContent = "· " + (match.length < cards.length ? match.length + " / " + cards.length : cards.length + " anagram");
+  }
+  document.addEventListener("change", function (e) { if (e.target.closest(".level-filter")) nameRound(); });
+  // Going back to the gallery restores the chosen filter after load.
+  window.addEventListener("pageshow", nameRound);
+
   function startRound(slugs) {
     if (!session || !slugs.length) return;
-    var queue = buildQueue(slugs, bestOf, 7);
+    var queue = buildQueue(slugs, bestOf, ROUND_SIZE);
     writeJson(session, ROUND, { queue: queue, pool: slugs, idx: 0, streak: 0, bestStreakRound: 0, solved: 0, stars: 0, scored: -1, done: {} });
     location.href = "/r/" + encodeURIComponent(queue[0]) + "?oyun=1";
   }
@@ -830,10 +1102,17 @@
     for (var i = 0; i < marks.length; i++) {
       var b = bestOf(marks[i].dataset.slug);
       if (b) {
-        marks[i].textContent = starText(b.stars);
+        marks[i].replaceChildren(starNode(b.stars));
+        var card = marks[i].closest(".gallery-card");
+        card.dataset.solved = "1";
+        card.querySelector(".card-play").textContent = "Yeniden çöz";
+        gallery.querySelector("#unsolved-filter").hidden = false;
         marks[i].title = "En iyi: " + b.misses + " ıska · " + b.hints + " ipucu";
       }
     }
+    gallery.querySelectorAll(".gallery-card:not([data-solved]) .card-stars").forEach(function (mark) {
+      if (readJson(local, HALF + mark.dataset.slug)) { mark.textContent = "Yarım kaldı"; mark.title = "Kaldığın yerden devam edersin"; }
+    });
     var btn = gallery.querySelector(".btn-kendini-sina");
     if (!btn) return;
     if (!session) btn.hidden = true;

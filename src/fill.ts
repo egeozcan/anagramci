@@ -10,6 +10,8 @@ export interface FillSolution {
   /** Ordered longest first. */
   slots: FillSlot[];
   lengths: number[];
+  /** Familiarity of its least familiar word (0 without `familiarity`). */
+  known: number;
 }
 
 export interface FillResult {
@@ -27,6 +29,10 @@ export interface FillOptions {
   maxWords?: number;
   /** Max results sharing the same longest word (by letter signature). */
   maxPerLead?: number;
+  /** How familiar a word is; more familiar solutions come first. */
+  familiarity?: (word: string) => number;
+  /** Words of the source: solutions that reuse them come last. */
+  avoid?: Set<string>;
 }
 
 interface Group {
@@ -41,7 +47,8 @@ const RAW_CAP_PER_K = 20000;
 /**
  * Find multi-word solutions that use up exactly the letters in `pool`.
  *
- * Ranking: fewer words first; within a word count, the most balanced
+ * Ranking: fewer words first; within a word count, the one whose least familiar
+ * word is most familiar (when `familiarity` is given), then the most balanced
  * (largest shortest word, then smallest longest word); at most `maxPerLead`
  * results share the same longest word.
  */
@@ -56,6 +63,9 @@ export function findFullAnagrams(
   const budgetMs = opts.budgetMs ?? 80;
   const maxWords = opts.maxWords ?? 6;
   const maxPerLead = opts.maxPerLead ?? 2;
+  const avoid = opts.avoid ?? new Set<string>();
+  const known = opts.familiarity ?? (() => 0);
+  const familiarity = (w: string) => (avoid.has(w) ? -1 : known(w));
   const t0 = performance.now();
 
   const letters = [...pool.keys()].sort();
@@ -94,7 +104,7 @@ export function findFullAnagrams(
       bySig.set(sig, { sig, words: [c.word], len, vec });
     }
   }
-  for (const g of bySig.values()) g.words.sort((a, b) => a.localeCompare(b, "tr-TR"));
+  for (const g of bySig.values()) g.words.sort((a, b) => familiarity(b) - familiarity(a) || a.localeCompare(b, "tr-TR"));
 
   // Longest first; index order dedupes permutations.
   const groups = [...bySig.values()].sort((a, b) => b.len - a.len || (a.sig < b.sig ? -1 : 1));
@@ -159,11 +169,13 @@ export function findFullAnagrams(
 
     const keyed = raw.map((gs) => ({
       gs,
+      reused: gs.filter((g) => avoid.has(g.words[0])).length,
+      weakest: Math.min(...gs.map((g) => familiarity(g.words[0]))),
       min: gs[gs.length - 1].len,
       max: gs[0].len,
       text: gs.map((g) => g.words[0]).join(" "),
     }));
-    keyed.sort((a, b) => b.min - a.min || a.max - b.max || a.text.localeCompare(b.text, "tr-TR"));
+    keyed.sort((a, b) => a.reused - b.reused || b.weakest - a.weakest || b.min - a.min || a.max - b.max || a.text.localeCompare(b.text, "tr-TR"));
 
     for (const s of keyed) {
       if (final.length >= limit) break;
@@ -174,9 +186,70 @@ export function findFullAnagrams(
       final.push({
         slots: s.gs.map((g) => ({ words: g.words })),
         lengths: s.gs.map((g) => g.len),
+        known: s.weakest,
       });
     }
   }
 
   return { solutions: final, truncated, totalFound };
+}
+
+/**
+ * How well a solution reads: known words, not too many, not too short. (Short
+ * words begin many others, so they look better known than they are.)
+ */
+function appeal(s: FillSolution): number {
+  const shortest = Math.min(...s.slots.map((slot) => slot.words[0].length));
+  return s.known + 1.2 * (shortest - 3) - (s.slots.length - 2);
+}
+
+/** In the list like any other word, but not what to greet someone with. */
+const COARSE = new Set("am bok çiş göt kaka kakalı kıç kaltak meme osuruk orospu pezevenk piç popo puşt seks sidik sik taşak yarak".split(" "));
+
+/**
+ * The few solutions worth reading first, whatever their word count. None when there is little to choose from anyway.
+ */
+export function highlights(solutions: FillSolution[]): FillSolution[] {
+  if (solutions.length < 8) return [];
+  const pick = (atLeast: number, count: number) => {
+    const leads = new Set<string>();
+    return solutions
+      .filter((s) => s.known >= 1.5 && appeal(s) >= atLeast && !s.slots.some((slot) => COARSE.has(slot.words[0])))
+      .sort((a, b) => appeal(b) - appeal(a))
+      .filter((s) => !leads.has(s.slots[0].words[0]) && leads.add(s.slots[0].words[0]))
+      .slice(0, count);
+  };
+  // Nothing great: still better to start with known words than with odd ones.
+  const best = [pick(4, 4), pick(1, 3)].find((found) => found.length > 1) ?? [];
+  return best;
+}
+
+/** Is the solution just the source cut up differently ("safranbolu" → "safran bolu")? */
+export function onlyRespaced(solution: FillSolution, sourceLetters: string): boolean {
+  const fits = (rest: string, slots: FillSolution["slots"]): boolean =>
+    slots.length === 0
+      ? rest === ""
+      : slots.some((slot, i) => slot.words.some((w) => {
+          const letters = w.replaceAll(" ", "");
+          return rest.startsWith(letters) && fits(rest.slice(letters.length), slots.toSpliced(i, 1));
+        }));
+  return fits(sourceLetters, solution.slots);
+}
+
+/** Drop what would only spell the source again; `sourceWords` are those not chosen yet. */
+export function withoutSource(solutions: FillSolution[], sourceWords: string[]): FillSolution[] {
+  return solutions.flatMap((sol) => {
+    const left = [...sourceWords];
+    const spellsSource = sol.slots.length === left.length && sol.slots.every((slot) => {
+      const at = left.findIndex((w) => slot.words.includes(w));
+      if (at >= 0) left.splice(at, 1);
+      return at >= 0;
+    });
+    if (!spellsSource) return [sol];
+    // An alternative in one slot ("balık / balkı") still makes a real anagram.
+    const i = sol.slots.findIndex((slot) => slot.words.length > 1);
+    if (i < 0) return [];
+    const words = sol.slots[i].words.filter((w) => !sourceWords.includes(w));
+    return words.length === 0 ? [] : [{ ...sol, slots: sol.slots.map((slot, j) => (j === i ? { ...slot, words } : slot)) }];
+  });
 }

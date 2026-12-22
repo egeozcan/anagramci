@@ -52,6 +52,18 @@ export function subtractWord(
   return result;
 }
 
+/** Letters of a word the pool can't supply, each as often as it is lacking. */
+export function lackingLetters(pool: Map<string, number>, word: string, mapping?: Map<string, string>): string[] {
+  const left = new Map(pool);
+  return [...word.toLocaleLowerCase("tr-TR")].filter((ch) => {
+    if (!LETTER_RE.test(ch)) return false;
+    const key = normalizeChar(ch, mapping);
+    const count = left.get(key) ?? 0;
+    left.set(key, count - 1);
+    return count <= 0;
+  });
+}
+
 export function computeRemainingPool(
   sourceText: string,
   chosenWords: string[],
@@ -178,4 +190,10 @@ export function scrambleScore(perm: number[]): number {
   let total = 0;
   for (let i = 0; i < n; i++) total += Math.abs(i - perm[i]);
   return Math.round((100 * total) / Math.floor((n * n) / 2));
+}
+
+/** The chosen words that use letters the source doesn't have (left). */
+export function overflowingWords(sourceText: string, chosenWords: string[], mapping: Map<string, string>): string[] {
+  const masks = charOverflowMasks(sourceText, chosenWords, mapping);
+  return chosenWords.filter((_, i) => masks[i].some(Boolean));
 }

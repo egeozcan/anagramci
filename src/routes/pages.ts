@@ -1,9 +1,10 @@
 import { listAttempts, getAttempt } from "../store/attempts";
-import { listWordLists, getWordList } from "../store/wordlists";
+import { listWordLists, getWordList, letterUsage } from "../store/wordlists";
 import { listMappings, getMappings } from "../store/mappings";
 import { computeWorkspaceData, computeSuggestionsData } from "./attempts";
-import { layout } from "../templates/layout";
+import { layout, notFoundContent } from "../templates/layout";
 import {
+  escapeHtml,
   homePageContent,
   workspaceContent,
   settingsPageContent,
@@ -47,7 +48,7 @@ export function handlePageRoute(req: Request): Response | null {
       mappingsByList.set(m.wordListId, { pairs: m.pairs, version: m.version });
     }
 
-    const body = layout("Ana Sayfa", homePageContent(attempts, wordLists, mappingsByList, lookupRevealSlug));
+    const body = layout("Denemeler", homePageContent(attempts, wordLists, mappingsByList, lookupRevealSlug), { active: "home" });
     return html(body);
   }
 
@@ -57,7 +58,7 @@ export function handlePageRoute(req: Request): Response | null {
     const id = decodeURIComponent(attemptMatch[1]);
     const attempt = getAttempt(id);
     if (!attempt) {
-      return html(layout("Bulunamadı", "<p>Deneme bulunamadı.</p>"), 404);
+      return html(layout("Bulunamadı", notFoundContent("Bu deneme bulunamadı")), 404);
     }
 
     const wordList = getWordList(attempt.wordListId);
@@ -72,15 +73,16 @@ export function handlePageRoute(req: Request): Response | null {
       suggestionsPerCombination.push(computeSuggestionsData(data));
     }
 
-    // Check if mapping is stale
+    // Compare the pairs, not versions: a change that was undone changes nothing here.
     const currentMapping = getMappings(attempt.wordListId);
-    const mappingStale = currentMapping.version !== attempt.mappingVersion;
+    const mappingStale = JSON.stringify(currentMapping.pairs) !== JSON.stringify(attempt.mappingSnapshot);
 
     const revealSlugs = attempt.combinations.map((words) => lookupRevealSlug(attempt.id, words));
 
     const body = layout(
-      "Çalışma Alanı",
+      escapeHtml(attempt.sourceText),
       `<div class="workspace">${workspaceContent(attempt, remainingPools, wordListName, mappingStale, suggestionsPerCombination, revealSlugs)}</div>`,
+      { active: "home" },
     );
     return html(body);
   }
@@ -98,7 +100,8 @@ export function handlePageRoute(req: Request): Response | null {
 
     const body = layout(
       "Ayarlar",
-      settingsPageContent(wordLists, currentListId, currentMapping),
+      settingsPageContent(wordLists, currentListId, currentMapping, (l) => letterUsage(currentListId ?? "", l)),
+      { active: "settings" },
     );
     return html(body);
   }

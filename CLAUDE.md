@@ -5,7 +5,7 @@ Turkish anagram solver — server-rendered with HTMX-driven partial updates.
 ### Tech Stack
 - **Runtime**: Bun (native TypeScript, no bundler)
 - **Server**: `Bun.serve` — no framework, plain request routing
-- **Frontend**: HTMX 2.0.4 + vanilla JS (`static/app.js`) + CSS custom properties (`static/style.css`)
+- **Frontend**: HTMX 2.0.4 (self-hosted in `static/vendor/`) + vanilla JS (`static/app.js`) + CSS custom properties (`static/style.css`)
 - **Persistence**: JSON files on disk (`data/attempts/`, `data/mappings/`, `data/hidden/`, `data/reveals/`); tracked seed puzzles in `seeds/`
 - **Testing**: `bun test`
 
@@ -39,12 +39,13 @@ src/
     components.ts              # All workspace/home/settings templates (string functions)
     reveal.ts                  # Reveal page shell/stage, standalone export, gallery, Sergile fragments, share card SVG
 static/
-  app.js                       # Client JS: hover highlights, drag-and-drop, inline edit, Sergile/copy
+  vendor/htmx-2.0.4.min.js     # HTMX, served locally
+  app.js                       # Client JS: change queue, view tabs, search/add, inline edit + swaps, drag-and-drop, prune mode, toasts
   reveal.js                    # Reveal game, gallery stars, "Kendini sına" rounds (no HTMX; inlined in exports)
   style.css                    # Full stylesheet with CSS custom properties
   reveal.css                   # Reveal page + gallery styles (tokens from style.css only)
 seeds/
-  hazir-bulmacalar.json        # Curated seed puzzles (fixed slugs, seed: true)
+  hazir-bulmacalar.json        # Curated seed puzzles (fixed slugs, seed: true, hand-set level)
 word-lists/
   turkce_kelime_listesi.txt    # Turkish word list (one word per line)
 ```
@@ -72,9 +73,17 @@ word-lists/
 - **reveal.js**: plain IIFE with no HTMX, also inlined into `/r/:slug/bulmaca.html` (which must contain no `/static/` or `hx-`). Pure helpers (`normalizeGuess`, `stars`, `resultLine`, …) are exposed on `globalThis.__anagramciReveal` when `document` is undefined; `normalizeGuess` mirrors `normalizeLetters` (parity tested). All storage access is try/catch.
 - **`REVEALS_DIR`**: `revealsDir()` reads the env at call time (integration tests use `data/test-reveals`).
 
+- **One change at a time**: `app.js` holds word presses made while a request is in flight (`chooseLater`, `waiting`) and replays them after settle; otherwise fast taps leave the page out of step with the server. `POST /choose` with `fits` adds a word only if its letters remain.
+- **One field to search and add**: the search field also submits a typed word (`q` on `/choose`). There is no separate add-word form.
+- **Suggestion quality** (`fill.ts`, `wordlists.ts`, `routes/attempts.ts`): `isSuggestable` drops junk entries, familiarity orders words (`rare` ones are greyed), `highlights()` picks "Öne çıkanlar" (`COARSE` words never appear there), `withoutSource`/`onlyRespaced` drop solutions that just repeat the source.
+- **Swaps**: editing a chosen word offers replacements from `GET /attempts/:id/swaps?ci=&i=`.
+- **Puzzle titles**: `displayTitle` (gallery; untitled entries are named after their phrase) vs `stageTitle` (over the board, never a spoiler).
+- **Layout breakpoint**: the workspace is a single column up to 1000px; two columns there squeeze chosen words letter by letter.
+
 ### Critical Conventions
 - **Turkish locale**: Always `toLocaleLowerCase("tr-TR")` — never bare `.toLowerCase()` (İ→i, not I)
-- **`escapeHtml()`**: Required for all user input rendered in templates
+- **`escapeHtml()`**: Required for all user input rendered in templates. `layout()` does **not** escape its `title`; escape at the call site
+- **No `hx-` in CSS selectors**: `reveal.css`/`style.css` are inlined into the standalone export, which must contain none
 - **`htmx.ajax()` values**: Must be a plain object `{ key: value }`, not a URL-encoded string
 - **Mapping normalization**: `buildMappingNormalizer(pairs)` → `Map<string, string>`, applied in pool/subtraction functions
 
