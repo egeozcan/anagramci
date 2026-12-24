@@ -259,9 +259,10 @@ type Ending = { text: string; weight: number; at: number };
 export interface Lexicon {
   /**
    * Every form that can be written with the letters in `pool`, of words at least `minKnown` well known.
-   * `minSeen` 0 also gives those never seen in print, as far as they are likely; `skip` leaves out the forms of a word.
+   * `minSeen` 0 also gives those never seen in print, as far as they are likely; `skip` leaves out the forms of a word;
+   * `including`: only those that have this in them.
    */
-  fitting(pool: Map<string, number>, mapping: Map<string, string>, options: { minKnown: number; minSeen: number; skip?: (word: string) => boolean }): Suggested[];
+  fitting(pool: Map<string, number>, mapping: Map<string, string>, options: { minKnown: number; minSeen: number; skip?: (word: string) => boolean; including?: string }): Suggested[];
   /** Is it a form of a word in here ("kitabım")? */
   has(word: string): boolean;
   /** How well known a word is, 0 … 9; undefined when it takes no endings. */
@@ -351,7 +352,7 @@ export function buildLexicon(text: string, inList: (word: string) => boolean): L
       || entriesOf(word).some(({ stem }) => stem.word.length > of.length && !stem.word.startsWith(of + ending)));
 
   return {
-    fitting(pool, mapping, { minKnown, minSeen, skip }) {
+    fitting(pool, mapping, { minKnown, minSeen, skip, including = "" }) {
       const letters = [...pool.keys()];
       const left = Int16Array.from([0, ...pool.values()]); // [0] stands for any letter that isn't there
       const slot = new Uint8Array(512).map((_, code) => letters.indexOf(mapping.get(String.fromCharCode(code)) ?? String.fromCharCode(code)) + 1);
@@ -371,6 +372,7 @@ export function buildLexicon(text: string, inList: (word: string) => boolean): L
             if (seen < minSeen || (seen === 0 && ending.weight === 0) || !take(ending.text)) continue;
             give(ending.text);
             const word = base + ending.text;
+            if (!word.includes(including)) continue;
             const other = best.get(word);
             if (!other || other.seen < seen || (other.seen === seen && other.known < known)) best.set(word, { word, of, base, ending: ending.text, weight: ending.weight, seen, known });
           }
@@ -420,7 +422,7 @@ export function buildLexicon(text: string, inList: (word: string) => boolean): L
 export function mixed<T extends Suggested>(forms: T[]): T[] {
   const nth = new Map<string, number>();
   return forms
-    .sort((a, b) => b.seen - a.seen || b.known - a.known || a.word.localeCompare(b.word, "tr-TR"))
+    .sort((a, b) => b.seen - a.seen || b.known - a.known || (a.word < b.word ? -1 : 1)) // thousands: too many for localeCompare
     .map((form) => {
       const before = nth.get(form.of) ?? 0;
       nth.set(form.of, before + 1);

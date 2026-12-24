@@ -10,7 +10,7 @@ import {
 import type { Attempt } from "../store/attempts";
 import { getWordList } from "../store/wordlists";
 import { getMappings } from "../store/mappings";
-import { buildMappingNormalizer, computeRemainingPool, lackingLetters, LETTER_RE, overflowingWords } from "../anagram";
+import { buildMappingNormalizer, computeRemainingPool, lackingLetters, LETTER_RE, overflowingWords, plainLetters } from "../anagram";
 import type { DAWGResult } from "../dawg";
 import {
   combinationBlock,
@@ -141,7 +141,8 @@ export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = fa
     : [];
   const lexicon = wordList?.lexicon;
   const inflected = (query = "") =>
-    lexicon && (query || remaining <= LONG_SOURCE) ? inflectedWords(lexicon, remainingPool, mapping, { hidden, excluded }, wordList.has, query.toLocaleLowerCase("tr-TR")) : [];
+    (lexicon && (query || remaining <= LONG_SOURCE) ? inflectedWords(lexicon, remainingPool, mapping, { hidden, excluded }, wordList.has, query.toLocaleLowerCase("tr-TR")) : [])
+      .filter(({ word }) => word.length !== sourceLetters.length || plainLetters(word, mapping) !== plainLetters(source, mapping));
   const endings = () => (lexicon ? endingsFor(lexicon, attempt.sourceText, chosenWords, mapping, { hidden, excluded }) : []);
   const formsBeside = (word: string) => (lexicon ? otherForms(lexicon, attempt.sourceText, word, chosenWords, mapping, { hidden, excluded }) : []);
   if (fill && lexicon && withInflectedFill) {
@@ -388,9 +389,8 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
       totalByGroup.set(lc, arr.length);
     }
 
-    const forms = inflected(query.trim());
     if (groupFilter !== null && url.searchParams.has("ekli")) {
-      const group = forms.filter((f) => f.word.length === groupFilter);
+      const group = inflected(query.trim()).filter((f) => f.word.length === groupFilter);
       const start = INFLECTED_COUNT + (page - 2) * PAGE_SIZE;
       const chips = group.slice(start, start + PAGE_SIZE).map((f) => wordChipForm(f.word, attempt.id, ci, groupFilter === remainingLetterCount));
       return html(chips.join("") + moreInflected(attempt.id, ci, query, groupFilter, page + 1, group.length - start - PAGE_SIZE));
@@ -416,6 +416,7 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
       return html(wordChips + loadMore);
     }
 
+    const forms = inflected(query.trim());
     // Paginate each group
     const paginated = new Map<number, DAWGResult[]>();
     for (const [lc, arr] of grouped) {

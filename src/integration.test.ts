@@ -726,7 +726,7 @@ describe("Inflected words", () => {
   test("Kelimeler lists forms seen in print under their own heading, a few at a time", async () => {
     const { path, body, get } = await attempt("mor kitaplar denizde", []);
     const listed = inflected(body);
-    for (const w of ["denize", "partiler", "ortadan"]) expect(listed).toContain(w);
+    for (const w of ["olarak", "partiler", "dedi"]) expect(listed).toContain(w);
     for (const w of ["deniz", "kitapları"]) expect(listed).not.toContain(w); // a dictionary word; no ı
     expect(words(body)).not.toContain("denizdir"); // right, but not common enough to volunteer
     const [, total] = body.match(/id="suggestion-group-0-5"[\s\S]*?class="inflected-title">Ekli <span class="suggestion-count">\((\d+)\)/)!;

@@ -3,7 +3,7 @@
  * unasked, a form must be seen in print; to a search or for a word already
  * chosen, a likely ending will do (see src/suffixes.ts).
  */
-import { computeRemainingPool, lackingLetters, overflowingWords } from "./anagram";
+import { computeRemainingPool, lackingLetters, overflowingWords, plainLetters } from "./anagram";
 import type { DAWGResult } from "./dawg";
 import { findFullAnagrams, onlyRespaced, withoutSource } from "./fill";
 import type { FillSolution } from "./fill";
@@ -35,8 +35,9 @@ export function inflectedWords(
   inList: (word: string) => boolean,
   query = "",
 ): Suggested[] {
-  const forms = mixed(lexicon.fitting(pool, mapping, { ...(query ? SEARCHED : LISTED), skip: (w) => hidden.has(w) }))
-    .filter(({ word }) => word.includes(query) && !excluded.has(word) && !inList(word));
+  // A single letter is no search for something rare, and would find hundreds of thousands in a long text.
+  const forms = mixed(lexicon.fitting(pool, mapping, { ...(query.length > 1 ? SEARCHED : LISTED), skip: (w) => hidden.has(w), including: query })
+    .filter(({ word }) => !excluded.has(word) && !inList(word)));
   if (!query) return forms;
   const rank = ({ word }: Suggested) => (word === query ? 0 : word.startsWith(query) ? 1 : 2);
   return forms.sort((a, b) => rank(a) - rank(b));
@@ -58,9 +59,9 @@ export interface EndingChoice extends OtherForm {
 }
 
 /** The same words in another order, or in letters that count as the same, are the same text. */
-const inOrder = (words: string[], mapping: Map<string, string>) => words.map((w) => [...w].map((ch) => mapping.get(ch) ?? ch).join("")).sort().join(" ");
+const inOrder = (words: string[], mapping: Map<string, string>) => words.map((w) => plainLetters(w, mapping)).sort().join(" ");
 
-/** Forms that fit in place of `from`, next to the `others`; not one that would only spell the source again. */
+/** Forms that fit in place of `from`, next to the `others`, those that finish the anagram first; not one that would only spell the source again. */
 export function otherForms(
   lexicon: Lexicon,
   sourceText: string,
@@ -75,7 +76,8 @@ export function otherForms(
   return lexicon.siblings(from.toLocaleLowerCase("tr-TR"))
     .filter(({ word, of }) => !excluded.has(word) && !hidden.has(of) && !others.includes(word)
       && lackingLetters(pool, word, mapping).length === 0 && inOrder([...others, word], mapping) !== source)
-    .map(({ word, base, ending }) => ({ word, base, ending, completes: word.length === letters }));
+    .map(({ word, base, ending }) => ({ word, base, ending, completes: word.length === letters }))
+    .sort((a, b) => Number(b.completes) - Number(a.completes));
 }
 
 /**
@@ -128,10 +130,14 @@ export function inflectedSolutions(
   const avoid = new Set([...sourceWords, ...inflected.filter((f) => sourceWords.includes(f.of)).map((f) => f.word)]);
   const { solutions } = findFullAnagrams(candidates, pool, mapping, { limit: 400, minLen, maxWords: 4, maxPerLead: 3, familiarity: (w) => usual.get(w) ?? 0, avoid });
   const isInflected = new Set(inflected.map((f) => f.word));
-  const left = [...sourceWords];
-  for (const w of chosen) if (left.includes(w)) left.splice(left.indexOf(w), 1);
+  const plain = (w: string) => plainLetters(w, mapping);
+  const left = sourceWords.map(plain);
+  for (const w of chosen.map(plain)) if (left.includes(w)) left.splice(left.indexOf(w), 1);
+  const plainly = (s: FillSolution) => ({ ...s, slots: s.slots.map(({ words }) => ({ words: words.map(plain) })) });
   return withoutSource(solutions, left)
-    .filter((s) => s.slots.some(({ words }) => isInflected.has(words[0])) && !(chosen.length === 0 && onlyRespaced(s, sourceWords.join(""))))
+    .filter((s) => s.slots.some(({ words }) => isInflected.has(words[0]))
+      && inOrder(s.slots.map(({ words }) => words[0]), mapping) !== inOrder(left, mapping)
+      && !(chosen.length === 0 && onlyRespaced(plainly(s), sourceWords.map(plain).join(""))))
     .sort((a, b) => b.known - a.known + 0.8 * (a.slots.length - b.slots.length))
     .slice(0, SOLUTION_COUNT);
 }
