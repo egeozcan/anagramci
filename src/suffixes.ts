@@ -235,6 +235,7 @@ kendi: kendim kendin kendisi kendini kendine kendinde kendinden kendinin kendimi
 birisi: birisini birisine birisinin birisinden birisiyle
 birileri: birilerini birilerine birilerinin birilerinden birileriyle
 hiçbiri: hiçbirini hiçbirine hiçbirinin hiçbirinden hiçbiriyle hiçbirinde
+bazı: bazısı bazısını bazısına bazısının bazıları bazılarını bazılarına bazılarının bazılarında bazılarından
 birbiri: birbirini birbirine birbirinden birbirinin birbiriyle birbirimizi birbirimize birbirleri birbirlerini birbirlerine
 hepsi: hepsini hepsine hepsinin hepsinden hepsiyle hepsinde
 biri: birini birine birinin birinden biriyle birinde birisi
@@ -388,7 +389,7 @@ export function buildLexicon(text: string, inList: (word: string) => boolean): L
       if (itself.some((s) => s.alone)) return [];
       const own = itself.length > 0 ? itself[0].known : undefined;
       // "verdi" is a yield of sorts, but who picks it means "vermek".
-      const meant = ({ stem }: Entry) => Number(own !== undefined && own <= 2 && !itself.some((s) => s.adjective || s.onlySeen) && stem.known >= own + 6);
+      const meant = ({ stem }: Entry) => Number(own !== undefined && own <= 2 && !itself.some((s) => s.adjective) && stem.known >= own + 6);
       found.sort((a, b) => meant(b) - meant(a));
       // "gelir" is an income, and a form of "gelmek" as well; "rejim" has nothing to do with "reji", nor "ama" with "am".
       const best = Math.max(0, ...found.map(({ stem }) => stem.known));

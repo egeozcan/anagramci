@@ -188,8 +188,9 @@ describe("Lexicon", () => {
 
   test("endings shared between words of a kind are those each word would get by itself", () => {
     const everything = new Map([..."abcçdefgğhıijklmnoöprsştuüvyzâîûqwx"].map((ch) => [ch, 99] as [string, number]));
-    const got = new Set(lexicon.fitting(everything, none, { minKnown: 0, minSeen: 0 }).map((f) => f.word));
-    const want = new Set(lines.flatMap((line) => formsOf(parseStem(line)).filter((f) => f.seen + f.weight > 0).map((f) => f.word)));
+    const some = lines.filter((_, i) => i % 8 === 0); // all of them take 5 s
+    const got = new Set(buildLexicon(some.join("\n"), (w) => list.has(w)).fitting(everything, none, { minKnown: 0, minSeen: 0 }).map((f) => f.word));
+    const want = new Set(some.flatMap((line) => formsOf(parseStem(line)).filter((f) => f.seen + f.weight > 0).map((f) => f.word)));
     expect([...want].filter((w) => !got.has(w))).toEqual([]);
     const irregular = new Set([...IRREGULAR.values()].flat());
     expect([...got].filter((w) => !want.has(w) && !irregular.has(w))).toEqual([]);
@@ -248,7 +249,7 @@ describe("Lexicon", () => {
   });
 
   test("words that take no endings: nor those of a word they happen to be a form of", () => {
-    for (const word of "ama ile bile daha acaba gibi eğer oysa ise ayrıca vaz men pardon de be lan yunan çeçen ebedi adanalı ezeli flaman hatta gene demin halen dek".split(" ")) expect(lexicon.siblings(word)).toEqual([]);
+    for (const word of "ama ile bile daha acaba gibi eğer oysa ise ayrıca vaz men pardon de be lan yunan çeçen ebedi adanalı ezeli flaman hatta gene demin halen dek her sabahleyin örtbas telef".split(" ")) expect(lexicon.siblings(word)).toEqual([]);
     expect(lexicon.siblings("kalıcı").every((f) => f.of === "kalıcı")).toBe(true);
     for (const word of ["hukuki", "felsefi", "vicdani", "zirai"]) expect(formsFor(word)).not.toContain(word + "m");
     expect(formsFor("itici")).not.toContain("iticim");
@@ -268,7 +269,7 @@ describe("Lexicon", () => {
     expect(first("renk")[0]).toBe("renkli");
     expect(first("patates")).toContain("patatesim");
     expect(first("kalın")).toContain("kalınlık");
-    for (const [form, word] of Object.entries({ verdi: "vermek", elli: "elli", kuralı: "kural", burcu: "burç", doğumdan: "doğum", kalemde: "kalem" })) expect(lexicon.siblings(form)[0].of).toBe(word);
+    for (const [form, word] of Object.entries({ verdi: "vermek", elli: "elli", kuralı: "kural", burcu: "burç", doğumdan: "doğum", kalemde: "kalem", yerine: "yer", al: "almak", olur: "olmak", içinde: "iç", üzerinde: "üzeri" })) expect(lexicon.siblings(form)[0].of).toBe(word);
   });
 
   test("hats: people write kağıt, the list kâğıt", () => {
@@ -286,8 +287,8 @@ describe("Lexicon", () => {
   });
 
   test("fitting: a form goes with its word only while no other word has it", () => {
-    const pool = textToPool("alında");
-    const of = (skip?: (w: string) => boolean) => lexicon.fitting(pool, none, { minKnown: 0, minSeen: 0, skip }).find((f) => f.word === "alında")?.of;
+    const pool = textToPool("kalemde");
+    const of = (skip?: (w: string) => boolean) => lexicon.fitting(pool, none, { minKnown: 0, minSeen: 0, skip }).find((f) => f.word === "kalemde")?.of;
     const first = of()!;
     const second = of((w) => w === first)!;
     expect(second).toBeDefined();

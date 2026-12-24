@@ -147,7 +147,7 @@ export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = fa
   if (fill && lexicon && withInflectedFill) {
     fill.inflected = inflectedSolutions(lexicon, allResults, inflected(), remainingPool, mapping, { familiarity, sourceWords: source.split(/[^\p{L}]+/u).filter(Boolean), chosen: chosenWords });
   }
-  const unknownWords = chosenWords.filter((w) => !known(w));
+  const unknownWords = chosenWords.filter((w) => !known(w.toLocaleLowerCase("tr-TR")));
   const reorderedSlug = remaining === 0 ? lookupReorderedSlug(attempt.id, chosenWords) : null;
   return { remainingPool, allResults, hiddenWords, bannedWords, unknownWords, starters, familiarity, inflected, endings, formsBeside, fill, reorderedSlug };
 }

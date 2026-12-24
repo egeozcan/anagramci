@@ -57,7 +57,8 @@ export interface EndingChoice extends OtherForm {
   i: number;
 }
 
-const inOrder = (words: string[]) => words.toSorted().join(" ");
+/** The same words in another order, or in letters that count as the same, are the same text. */
+const inOrder = (words: string[], mapping: Map<string, string>) => words.map((w) => [...w].map((ch) => mapping.get(ch) ?? ch).join("")).sort().join(" ");
 
 /** Forms that fit in place of `from`, next to the `others`; not one that would only spell the source again. */
 export function otherForms(
@@ -68,12 +69,12 @@ export function otherForms(
   mapping: Map<string, string>,
   { hidden, excluded }: Unwanted,
 ): OtherForm[] {
-  const source = inOrder(sourceText.toLocaleLowerCase("tr-TR").split(/[^\p{L}]+/u).filter(Boolean));
+  const source = inOrder(sourceText.toLocaleLowerCase("tr-TR").split(/[^\p{L}]+/u).filter(Boolean), mapping);
   const pool = computeRemainingPool(sourceText, others, mapping);
   const letters = size(pool);
-  return lexicon.siblings(from)
+  return lexicon.siblings(from.toLocaleLowerCase("tr-TR"))
     .filter(({ word, of }) => !excluded.has(word) && !hidden.has(of) && !others.includes(word)
-      && lackingLetters(pool, word, mapping).length === 0 && inOrder([...others, word]) !== source)
+      && lackingLetters(pool, word, mapping).length === 0 && inOrder([...others, word], mapping) !== source)
     .map(({ word, base, ending }) => ({ word, base, ending, completes: word.length === letters }));
 }
 

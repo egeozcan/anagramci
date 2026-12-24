@@ -882,6 +882,17 @@
     if (group) group.classList.add("fill-group--expanded");
   });
 
+  // Loading more words replaces the button: go on from the first new one.
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var more = e.detail.target;
+    if (!more || !more.matches(".btn-load-more") || document.activeElement !== more) return;
+    var last = more.previousElementSibling;
+    document.addEventListener("htmx:afterSettle", function () {
+      var next = last && last.nextElementSibling;
+      if (next) (next.querySelector(".word-chip") || next).focus({ preventScroll: true });
+    }, { once: true });
+  });
+
   document.addEventListener("click", function (e) {
     var more = e.target.closest(".endings-more");
     if (!more) return;

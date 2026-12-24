@@ -27,12 +27,16 @@ const CORRECTIONS: Record<string, string[]> = Object.fromEntries(`
   hali | akarsu | aksu | karasu | tatlısu | billursu | pedagog nu | demagog nu | sinagog nu | drog nu | pog
   uçmak v | ayın | kazağı | kalıç | yunmak | daha = | acaba = | gayet = | tıpkı = | dahası | benzeri | deyi | bağımı | mail n | verecek | bugün no | dün no | yarın no | şimdi no | kadar no | kere no | sonra no | peş no | bin no | içindekiler no
   dışarı no | içeri no | aşağı no | yukarı no | ileri no | geri no | nev no | aleyh no | hariç no | beri no | öte no | karşı no | en no | asır nd
-  vaz = | men = | pardon = | aferin = | absorbe = | tabi ao | hususi ao | umumi ao | tam ano | mevcut anso | olur no | hiç no | nihayet no | islamcı n
+  vaz = | men = | pardon = | aferin = | absorbe = | tabi ao | hususi ao | umumi ao | tam ano | mevcut anso | hiç no | nihayet no | islamcı n
   birinci ano | ikinci ano | üçüncü ano | dördüncü ano | beşinci ano | altıncı ano | yedinci ano | sekizinci ano | dokuzuncu ano | onuncu ano | sonuncu ano
   dek = | halen = | demin = | hatta = | gene = | ille = | değin = | aha = | külliyen = | sargın = | adanalı = | ezeli = | ebedi = | çeçen = | yunan = | turan = | flaman = | havran = | urla =
   ağız nd | bol a | emir nd | hal nf | kalp nsf | kap ns | kayıt nsd | set n | sin n | sır ng | muhik afg
   hayvancılık ns | yetmezlik ns | anlaşmazlık ns | uyuşmazlık ns | kitapçık ns | parçacık ns | gram n | gidiş n | kovalamaca n
-  burcu | erg | öldürücü ao | uçucu ao | besleyici ao
+  burcu | erg | yerine | olur | al | bağa | eke | vuku no | tevdi no
+  öldürücü ao | uçucu ao | besleyici ao | erken ao | alelade ao | harikulade ao | muğlak ao | fiktif ao | tektonik ao | spastik ao | reaktif ao
+  bitter ao | grekoromen ao | enternasyonal ao | enflasyonist ao | elektromekanik ao | hidroelektrik ao | termal ao | itibari ao | kanuni ao | ayaküstü ao | senelik ao | sezonluk ao
+  her = | sabahleyin = | akşamleyin = | örtbas = | tolere = | rehabilite = | sübvanse = | musallat = | derdest = | hodri = | önayak = | gark = | çarçur = | heba =
+  helak = | telef = | kolaçan = | çekidüzen = | veryansın = | hasılı = | ramak = | gına = | yâd = | şak = | vız = | cart = | medet = | eyvallah =
 `.split(/[|\n]/).map((x) => x.trim()).filter(Boolean).map((x) => { const [w, ...f] = x.split(" "); return [w, f]; }));
 /** Say what something is like, though the dictionary takes them for nouns: no "iradiler". */
 for (const word of `içtimai iradi ırki fahri fevri hamasi ihtiyari kasti ulvi uzvi ufki zımni fıtri tasavvufi enfüsi ezani fevkani fuzuli gümüşi fındıki harabati hasbi hayvani hazari
@@ -44,7 +48,7 @@ const ET_COMPOUNDS = new Set("buğzetmek celbetmek cevretmek dercetmek fehmetmek
 
 /** Often seen in print, but as a name or part of another word: Ali, Biden, Çorum, "kere", "aksine". Never suggested out of the blue. */
 const LOOKALIKES = new Set(`
-  acem al ala ali akis aks amber ar arjantin as ayn bade bağım bakı bas bası bedir berk bide bili bor bun cemil çal çevri çor değiş doğan dolay ece ede edi efe ege em eren eriş fahri fatih gele gökçe gurup
+  acem al ala ali akis aks amber ar arjantin as ayn bade bağım bakı bas bası bedir berk bide bili bor bun cemil çal çevri çor değiş doğan dolay ece ede edi efe ege em eren eriş erke fahri fatih gele gökçe gurup
   içiş is kaç kemal ker koy kut mis murat nisa nü ortaç per oba oymak polat mersin reyhan sak samsun satı say seda sek sevim sim sima sin sit soma sorum sungur tak tar tav tem tor tunç tutu
   umur us vere yad yar yeter ziya
   aymak çocuklamak bandırmak baymak burmak buymak dermek düğmek eşmek ilmek karmak onmak yasamak yasmak yumak`.trim().split(/\s+/));
@@ -60,6 +64,8 @@ const REFLEXIVE = new Set("adanmak avlanmak ayıklanmak bağışlanmak boyanmak 
 const PLACES = new Set(`aşağı yukarı içeri dışarı geri ileri öte beri karşı aleyh ırak dahil hariç hasta özel yerel kırsal kere perakende mimari genel hazır boş acil
   iki üç dört beş altı yedi sekiz dokuz on yirmi otuz kırk elli altmış yetmiş seksen doksan yüz bin milyon milyar buçuk`.trim().split(/\s+/));
 const NO_PLACES = new Set(["iyi", "güzel"]);
+/** Words of their own, but on the way to others too: "içindeki", "üzerinden". */
+const FORMS = new Set("içinde üzerinde üzerine tarafından nedeniyle".split(" "));
 
 const lower = (w: string) => w.toLocaleLowerCase("tr-TR");
 const read = (path: string) => Bun.file(path).text();
@@ -106,9 +112,10 @@ function flagsOf({ word, pos, attrs }: Entry): string | null {
   return kind + (softens ? "s" : "") + (is("InverseHarmony") ? "f" : "") + (is("LastVowelDrop") ? "d" : "")
     + (is("Doubling") ? "g" : "") + (is("CompoundP3sg") ? "p" : "") + (is("ImplicitPlural") ? "l" : "");
 }
-const names = new Set((await Promise.all(["person-names", "proper"].map((f) => read(`${dir}/${f}.dict`)))).join("\n").split("\n").map((l) => lower(l.split(/[\s#]/)[0])).filter((w) => w && !list.has(w))).add("anlı");
+const names = new Set((await Promise.all(["person-names", "proper"].map((f) => read(`${dir}/${f}.dict`)))).join("\n").split("\n").map((l) => lower(l.split(/[\s#]/)[0])).filter((w) => w && !list.has(w)).concat("anlı", "hama", "here", "kürdü", "kürdüm"));
 const coarse = new Set(COARSE);
 const calls = new Set<string>(); // "lan", "yuh": never part of a ready solution
+const numerals = new Set(dictionary.filter((e) => e.pos[0] === "Num").map((e) => e.word));
 const spelled = new Set(dictionary.map((e) => e.word));
 for (const e of dictionary) {
   if (flagsOf(e) === null) functionWords.add(e.word);
@@ -124,7 +131,7 @@ for (const e of dictionary) {
 }
 
 // Adverbs to the dictionary, but forms of "art", "arka" … all the same.
-for (const w of "ardından arkadan bugünden bütünüyle genelde tümü tümüyle".split(" ")) functionWords.delete(w);
+for (const w of "ardından arkadan bugünden erkenden bütünüyle genelde tümü tümüyle".split(" ")) functionWords.delete(w);
 
 // 2. Derivations it leaves out, because their endings are always regular.
 const fromRule = new Set<string>();
@@ -211,7 +218,9 @@ const proves = (word: string, form: string) => form !== word && counts(form) && 
 const proofs = new Map<string, number>();
 for (const { word, flags } of lines) proofs.set(word, (proofs.get(word) ?? 0) + new Set(formsWith(word, flags).filter((f) => proves(word, f))).size);
 
+const printedAs = (word: string) => Math.max(0, Math.min(9, Math.round(2 * Math.log10((frequency.get(word) ?? 0) * 1e7 || 1))));
 const level = (word: string) => {
+  if (numerals.has(word)) return Math.max(3, printedAs(word)); // "elli" shares its forms with "el"
   const most = coarse.has(word) || LOOKALIKES.has(word) ? 0 : proofs.get(word)! < 3 ? 2 : 9;
   return Math.max(0, Math.min(most, Math.round(2 * Math.log10((amount.get(word) ?? 0) * 1e7 || 1))));
 };
@@ -241,7 +250,6 @@ function impersonal(word: string, flags: string): boolean {
 }
 
 // Words that take no endings, so that nobody takes "ama" for a form of something else.
-const printedAs = (word: string) => Math.max(0, Math.min(9, Math.round(2 * Math.log10((frequency.get(word) ?? 0) * 1e7 || 1))));
 const pronouns = new Set([...IRREGULAR].flatMap(([word, forms]) => [word, ...forms]));
 const fixed = [...new Set([...list, ...Object.keys(CORRECTIONS).filter((w) => CORRECTIONS[w][0] === "=")])].filter((w) => !entries.has(w) && !pronouns.has(w) && CORRECTIONS[w]?.length !== 0 && (calls.has(w) || (printedAs(w) > 0 && (functionWords.has(w)
   || (owners.has(w) && Math.max(...[...owners.get(w)!].map(level)) <= printedAs(w) - 3)))));
@@ -254,7 +262,7 @@ const out = [...lines
     const seen = LOOKALIKES.has(word) ? "" : templates.map((t) => (t === "DA" && !place ? 0 : digit(word, attached(word, all, t)))).join("").replace(/0+$/, ""); // "obama" is no form of "oba"
     return [word, all, level(word), ...(seen ? [seen] : [])].join("\t");
   })
-  , ...fixed.map((w) => `${w}\t${CORRECTIONS[w]?.[0] ?? "-"}\t${calls.has(w) ? 0 : printedAs(w)}`)]
+  , ...fixed.map((w) => `${w}\t${CORRECTIONS[w]?.[0] ?? "-"}\t${calls.has(w) ? 0 : FORMS.has(w) ? Math.min(printedAs(w), ...[...owners.get(w)!].map(level)) : printedAs(w)}`)]
   .sort((a, b) => a.localeCompare(b, "tr-TR"));
 await Bun.write("lexicon/turkce_kelime_listesi.txt", out.join("\n") + "\n");
 console.log(`${out.length} entries`);
