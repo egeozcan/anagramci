@@ -32,7 +32,7 @@ const CORRECTIONS: Record<string, string[]> = Object.fromEntries(`
   dek = | halen = | demin = | hatta = | gene = | ille = | değin = | aha = | külliyen = | sargın = | adanalı = | ezeli = | ebedi = | çeçen = | yunan = | turan = | flaman = | havran = | urla =
   ağız nd | bol a | emir nd | hal nf | kalp nsf | kap ns | kayıt nsd | set n | sin n | sır ng | muhik afg
   hayvancılık ns | yetmezlik ns | anlaşmazlık ns | uyuşmazlık ns | kitapçık ns | parçacık ns | gram n | gidiş n | kovalamaca n
-  burcu | erg | yerine | olur | al | bağa | eke | vuku no | tevdi no
+  burcu | erg | yerine | olur | al | bağa | eke | elim | ateşin | halim | sağın | dolusu | böylesine | vuku no | tevdi no
   öldürücü ao | uçucu ao | besleyici ao | erken ao | alelade ao | harikulade ao | muğlak ao | fiktif ao | tektonik ao | spastik ao | reaktif ao
   bitter ao | grekoromen ao | enternasyonal ao | enflasyonist ao | elektromekanik ao | hidroelektrik ao | termal ao | itibari ao | kanuni ao | ayaküstü ao | senelik ao | sezonluk ao
   her = | sabahleyin = | akşamleyin = | örtbas = | tolere = | rehabilite = | sübvanse = | musallat = | derdest = | hodri = | önayak = | gark = | çarçur = | heba =

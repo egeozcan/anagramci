@@ -179,7 +179,7 @@ const DERIVED: [string, (s: Stem) => boolean][] = [
   ["(y)IcI", (s) => s.verb],
 ];
 /** Look derived, but aren't, or have long meant something else. */
-const NOT_DERIVED = new Set(`keklik çığlık çıtlık temlik gemlik inci sancı zenci salcı akça ayrıca başlıca boyluca bozca çatalca çekmece
+const NOT_DERIVED = new Set(`elli belli keklik çığlık çıtlık temlik gemlik inci sancı zenci salcı akça ayrıca başlıca boyluca bozca çatalca çekmece
   doğmaca oğlancı düzmece gerekçe gökçe kaplıca karaca karlıca karmaca kesmece kırca kızılca ortaca önce sarıca taşça tümce yarımca`.split(/\s+/));
 
 const ABLE = /[ae]bil$/; // "gelebil"
@@ -401,7 +401,15 @@ export function buildLexicon(text: string, inList: (word: string) => boolean): L
       const best = Math.max(0, ...found.map(({ stem }) => stem.known));
       const plausible = ({ stem: { word: of, base, known } }: Entry) =>
         of === word || (own !== undefined ? known >= Math.max(1, own) : known >= Math.min(3, best) && (known > 0 || base.length > 3));
-      for (const entry of found.filter(plausible)) {
+      // "kalem" is a pen, hardly "my castle", and so is "kalemi"; but "renkli" belongs to "renk", "kuşlar" to "kuş", and "testi" may be a test.
+      const belongs = ({ stem: { word: of, known } }: Entry) => {
+        const ending = word.slice(of.length);
+        return !NOT_DERIVED.has(word) && (/^(l[ıiuü]k?|s[ıiuü]z|l[ae]r|[dt][ae]n|[ıiuü]n(d?[ae]))$/.test(ending) || (isVowel(ending) && own! <= 3 && known >= own! + 3));
+      };
+      const covered = (entry: Entry, i: number, all: Entry[]) => !entry.stem.verb && all.slice(0, i).some(({ stem }) =>
+        (stem.noun || stem.adjective) && stem.word.length > entry.stem.word.length && stem.word.startsWith(entry.stem.word)
+        && !(spelling(stem.word) === word && belongs(entry)));
+      for (const entry of found.filter(plausible).filter((e, i, all) => !covered(e, i, all))) {
         const { word: of, known } = entry.stem;
         add({ word: of, of, base: of, ending: "", weight: 3, seen: 5, known });
         for (const { text: base, endings } of entry.parts) for (const ending of endings) {

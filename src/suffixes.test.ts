@@ -259,6 +259,15 @@ describe("Lexicon", () => {
     for (const word of ["içtimai", "iradi", "ırki"]) expect([...formsFor(word)].filter((f) => /(ler|lar|im|ım)$/.test(f))).toEqual([]);
   });
 
+  test("a pen is no castle of mine", () => {
+    const of = (word: string) => new Set(lexicon.siblings(word).map((f) => f.of));
+    for (const [word, other] of Object.entries({ kalem: "kale", kalemi: "kale", kaleme: "kale", adam: "ada", adamın: "ada", imam: "ima", selam: "sela", birim: "bir", doğumdan: "doğu", elli: "el", belli: "bel" })) {
+      expect(of(word).size).toBeGreaterThan(0);
+      expect(of(word)).not.toContain(other);
+    }
+    for (const [word, root] of Object.entries({ renkli: "renk", tuzlu: "tuz", kuşlar: "kuş", testi: "test", gelir: "gelmek", yazar: "yazmak", yerinde: "yer", içinde: "iç", elim: "el" })) expect(of(word)).toContain(root);
+  });
+
   test("what reads as another word comes after what doesn't", () => {
     const first = (word: string) => lexicon.siblings(word).slice(0, 12).map((f) => f.word);
     for (const [word, others] of Object.entries({ ada: "adam adamı adayı", doğu: "doğum", ek: "ekim ekimde", kale: "kalem", iz: "izin", dam: "damla", kap: "kaptan" })) {
