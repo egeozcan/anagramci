@@ -32,6 +32,10 @@ export function textToPool(
   return pool;
 }
 
+/** Only the letters of a text, those that count as the same written the same: "Kâğıt!" → "kağıt". */
+export const plainLetters = (text: string, mapping: Map<string, string>): string =>
+  [...text.toLocaleLowerCase("tr-TR")].filter((ch) => LETTER_RE.test(ch)).map((ch) => normalizeChar(ch, mapping)).join("");
+
 export function subtractWord(
   pool: Map<string, number>,
   word: string,

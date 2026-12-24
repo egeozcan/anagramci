@@ -10,20 +10,24 @@ import {
 import type { Attempt } from "../store/attempts";
 import { getWordList } from "../store/wordlists";
 import { getMappings } from "../store/mappings";
-import { buildMappingNormalizer, computeRemainingPool, lackingLetters, LETTER_RE, overflowingWords } from "../anagram";
+import { buildMappingNormalizer, computeRemainingPool, lackingLetters, LETTER_RE, overflowingWords, plainLetters } from "../anagram";
 import type { DAWGResult } from "../dawg";
 import {
   combinationBlock,
   fillSection,
+  moreInflected,
   wordChipForm,
   suggestionsResults,
   swapWords,
   wordCount,
   workspaceContent,
 } from "../templates/components";
-import type { SuggestionsData } from "../templates/components";
+import type { InflectedGroups, SuggestionsData } from "../templates/components";
 import { findFullAnagrams, onlyRespaced, withoutSource } from "../fill";
 import type { FillResult } from "../fill";
+import { endingsFor, inflectedSolutions, inflectedWords, otherForms } from "../inflections";
+import type { EndingChoice, OtherForm } from "../inflections";
+import type { Suggested } from "../suffixes";
 import { getHiddenWords, hideWord, unhideWord } from "../store/hidden";
 import { lookupReorderedSlug, lookupRevealSlug } from "../store/reveals";
 
@@ -35,10 +39,12 @@ function html(body: string, status = 200, headers: Record<string, string> = {}):
 }
 
 const PAGE_SIZE = 50;
+const INFLECTED_COUNT = 12;
 const FILL_LIMIT = 60;
 const LONG_SOURCE = 25;
 const STARTER_COUNT = 30;
 const SWAP_COUNT = 40;
+const SWAP_FORM_COUNT = 8;
 
 /**
  * Group DAWG results by letterCount.
@@ -75,6 +81,12 @@ export interface WorkspaceData {
   /** Good first words, for sources too long to browse by length. */
   starters: string[];
   familiarity: (word: string) => number;
+  /** Inflected words that fit, usual ones first; none for a long source, unless searched for. */
+  inflected: (query?: string) => Suggested[];
+  /** Other forms of the chosen words. */
+  endings: () => EndingChoice[];
+  /** Other forms of `word`, a word not chosen here, that fit. */
+  formsBeside: (word: string) => OtherForm[];
   reorderedSlug: string | null;
   fill: FillResult | undefined;
 }
@@ -87,7 +99,7 @@ export interface WorkspaceData {
 /** Letter names ("be" is fine, "b" is not) and abbreviations ("sb") are in the list, but nobody wants them suggested. */
 const isSuggestable = (word: string) => word === "o" || (word.length > 1 && /[aeıioöuüâîû]/.test(word));
 
-export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = false): WorkspaceData {
+export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = false, withInflectedFill = withFill): WorkspaceData {
   const mapping = buildMappingNormalizer(attempt.mappingSnapshot);
   const chosenWords = attempt.combinations[ci] ?? [];
   const remainingPool = computeRemainingPool(attempt.sourceText, chosenWords, mapping);
@@ -96,7 +108,8 @@ export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = fa
   // The source itself is trivially an anagram of itself; never suggest it.
   const source = attempt.sourceText.toLocaleLowerCase("tr-TR");
   const sourceLetters = source.replace(/[^\p{L}]+/gu, "");
-  const excluded = new Set([...hiddenWords, ...bannedWords, source, sourceLetters]);
+  const hidden = new Set([...hiddenWords, ...bannedWords]);
+  const excluded = new Set([...hidden, source, sourceLetters]);
 
   const wordList = getWordList(attempt.wordListId);
   let allResults: DAWGResult[] = [];
@@ -116,7 +129,8 @@ export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = fa
     fill.solutions = withoutSource(fill.solutions, sourceWords);
     if (chosenWords.length === 0) fill.solutions = fill.solutions.filter((s) => !onlyRespaced(s, sourceLetters));
   }
-  const known = (w: string) => !wordList || wordList.dawg.contains(w) || w.split(" ").every((part) => wordList.dawg.contains(part));
+  const inList = (w: string) => !wordList || wordList.dawg.contains(w) || wordList.lexicon?.has(w);
+  const known = (w: string) => inList(w) || w.split(" ").every(inList);
   let remaining = 0;
   for (const count of remainingPool.values()) remaining += count;
   const score = (r: DAWGResult) => wordList?.signals.starter(r.word) ?? 0;
@@ -125,9 +139,18 @@ export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = fa
   const starters = remaining > LONG_SOURCE
     ? allResults.filter((r) => score(r) > 0).sort((a, b) => score(b) - score(a)).slice(0, STARTER_COUNT).map((r) => r.word)
     : [];
-  const unknownWords = chosenWords.filter((w) => !known(w));
+  const lexicon = wordList?.lexicon;
+  const inflected = (query = "") =>
+    (lexicon && (query || remaining <= LONG_SOURCE) ? inflectedWords(lexicon, remainingPool, mapping, { hidden, excluded }, wordList.has, query.toLocaleLowerCase("tr-TR")) : [])
+      .filter(({ word }) => word.length !== sourceLetters.length || plainLetters(word, mapping) !== plainLetters(source, mapping));
+  const endings = () => (lexicon ? endingsFor(lexicon, attempt.sourceText, chosenWords, mapping, { hidden, excluded }) : []);
+  const formsBeside = (word: string) => (lexicon ? otherForms(lexicon, attempt.sourceText, word, chosenWords, mapping, { hidden, excluded }) : []);
+  if (fill && lexicon && withInflectedFill) {
+    fill.inflected = inflectedSolutions(lexicon, allResults, inflected(), remainingPool, mapping, { familiarity, sourceWords: source.split(/[^\p{L}]+/u).filter(Boolean), chosen: chosenWords });
+  }
+  const unknownWords = chosenWords.filter((w) => !known(w.toLocaleLowerCase("tr-TR")));
   const reorderedSlug = remaining === 0 ? lookupReorderedSlug(attempt.id, chosenWords) : null;
-  return { remainingPool, allResults, hiddenWords, bannedWords, unknownWords, starters, familiarity, fill, reorderedSlug };
+  return { remainingPool, allResults, hiddenWords, bannedWords, unknownWords, starters, familiarity, inflected, endings, formsBeside, fill, reorderedSlug };
 }
 
 /**
@@ -144,10 +167,21 @@ export function orderGroup(words: DAWGResult[], familiarity: (word: string) => n
     .map(({ w }) => w);
 }
 
+/** The first few inflected words of each length. */
+function groupInflected(forms: Suggested[]): InflectedGroups {
+  const groups: InflectedGroups = new Map();
+  for (const { word } of forms) {
+    const group = groups.get(word.length) ?? { words: [], total: 0 };
+    if (++group.total <= INFLECTED_COUNT) group.words.push(word);
+    groups.set(word.length, group);
+  }
+  return groups;
+}
+
 /**
  * Compute paginated suggestions data for a combination.
  */
-export function computeSuggestionsData({ allResults, hiddenWords, bannedWords, unknownWords, starters, familiarity, fill, reorderedSlug }: WorkspaceData): SuggestionsData {
+export function computeSuggestionsData({ allResults, hiddenWords, bannedWords, unknownWords, starters, familiarity, inflected, endings, fill, reorderedSlug }: WorkspaceData): SuggestionsData {
   const grouped = groupByLetterCount(allResults);
   const totalByGroup = new Map<number, number>();
   for (const [lc, arr] of grouped) {
@@ -157,7 +191,7 @@ export function computeSuggestionsData({ allResults, hiddenWords, bannedWords, u
   for (const [lc, arr] of grouped) {
     paginated.set(lc, orderGroup(arr, familiarity).slice(0, PAGE_SIZE));
   }
-  return { results: paginated, totalByGroup, hiddenWords, bannedWords, unknownWords, starters, fill, reorderedSlug };
+  return { results: paginated, totalByGroup, hiddenWords, bannedWords, unknownWords, starters, inflected: groupInflected(inflected()), endings: endings(), fill, reorderedSlug };
 }
 
 /**
@@ -339,7 +373,7 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
       return html("<p>Deneme bulunamadı.</p>", 404);
     }
 
-    const { remainingPool, allResults, starters, familiarity } = computeWorkspaceData(attempt, ci);
+    const { remainingPool, allResults, starters, familiarity, inflected } = computeWorkspaceData(attempt, ci);
     let remainingLetterCount = 0;
     for (const count of remainingPool.values()) remainingLetterCount += count;
 
@@ -353,6 +387,13 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
     const totalByGroup = new Map<number, number>();
     for (const [lc, arr] of grouped) {
       totalByGroup.set(lc, arr.length);
+    }
+
+    if (groupFilter !== null && url.searchParams.has("ekli")) {
+      const group = inflected(query.trim()).filter((f) => f.word.length === groupFilter);
+      const start = INFLECTED_COUNT + (page - 2) * PAGE_SIZE;
+      const chips = group.slice(start, start + PAGE_SIZE).map((f) => wordChipForm(f.word, attempt.id, ci, groupFilter === remainingLetterCount));
+      return html(chips.join("") + moreInflected(attempt.id, ci, query, groupFilter, page + 1, group.length - start - PAGE_SIZE));
     }
 
     // If requesting a specific group for "load more", return just those extra items
@@ -375,13 +416,15 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
       return html(wordChips + loadMore);
     }
 
+    const forms = inflected(query.trim());
     // Paginate each group
     const paginated = new Map<number, DAWGResult[]>();
     for (const [lc, arr] of grouped) {
       paginated.set(lc, (query ? arr : orderGroup(arr, familiarity)).slice(0, PAGE_SIZE));
     }
 
-    return html(suggestionsResults(paginated, query, page, attempt.id, totalByGroup, ci, remainingLetterCount, query ? [] : starters, lackingLetters(remainingPool, query, buildMappingNormalizer(attempt.mappingSnapshot))) + wordCount(ci, allResults.length, query ? filtered.length : null, true));
+    return html(suggestionsResults(paginated, query, page, attempt.id, totalByGroup, ci, remainingLetterCount, query ? [] : starters, lackingLetters(remainingPool, query, buildMappingNormalizer(attempt.mappingSnapshot)), groupInflected(forms))
+      + wordCount(ci, allResults.length + (query ? inflected() : forms).length, query ? filtered.length + forms.length : null, true));
   }
 
   // GET /attempts/:id/swaps?ci=&i= — words that fit where chosen word `i` is
@@ -396,16 +439,17 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
     const word = attempt.combinations[ci]?.[i];
     if (word === undefined) return html("<p>Geçersiz kelime.</p>", 400);
     const without = { ...attempt, combinations: attempt.combinations.map((c, n) => (n === ci ? c.toSpliced(i, 1) : c)) };
-    const { allResults, fill, familiarity } = computeWorkspaceData(without, ci, true);
+    const { allResults, fill, familiarity, formsBeside } = computeWorkspaceData(without, ci, true, false);
+    const forms = formsBeside(word).slice(0, SWAP_FORM_COUNT);
     // Another word that doesn't fit rules out every full solution.
     const stuck = overflowingWords(attempt.sourceText, without.combinations[ci], buildMappingNormalizer(attempt.mappingSnapshot)).length > 0;
     const solving = new Set(stuck ? [] : fill?.solutions.flatMap((s) => s.slots.flatMap((slot) => slot.words)));
     // Short words are the best known ones, but rarely what a longer one is swapped for.
     const appeal = (r: DAWGResult) => familiarity(r.word) + r.letterCount - (r.word.includes(" ") ? 5 : 0);
     const fitting = allResults
-      .filter((r) => r.word !== word && r.word.length > 1)
+      .filter((r) => r.word !== word && r.word.length > 1 && !forms.some((f) => f.word === r.word))
       .sort((a, b) => Number(solving.has(b.word)) - Number(solving.has(a.word)) || appeal(b) - appeal(a));
-    return html(swapWords(word, fitting.slice(0, SWAP_COUNT).map((r) => ({ word: r.word, solves: solving.has(r.word) }))));
+    return html(swapWords(word, fitting.slice(0, SWAP_COUNT).map((r) => ({ word: r.word, solves: solving.has(r.word) })), forms.map((f) => ({ word: f.word, solves: solving.has(f.word) || (f.completes && !stuck) }))));
   }
 
   // GET /attempts/:id/fill?ci= — Tamamla (full-anagram) section fragment
@@ -420,9 +464,9 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
     if (!Number.isInteger(ci) || ci < 0 || ci >= attempt.combinations.length) {
       return html("<p>Geçersiz kombinasyon.</p>", 400);
     }
-    const { remainingPool, fill, bannedWords } = computeWorkspaceData(attempt, ci, true);
+    const { remainingPool, fill, bannedWords, endings } = computeWorkspaceData(attempt, ci, true);
     const over = overflowingWords(attempt.sourceText, attempt.combinations[ci], buildMappingNormalizer(attempt.mappingSnapshot));
-    return html(fillSection(fill, remainingPool, attempt.combinations[ci], attempt.id, ci, { over, banned: bannedWords }));
+    return html(fillSection(fill, remainingPool, attempt.combinations[ci], attempt.id, ci, { over, banned: bannedWords, endings: endings() }));
   }
 
   // POST /attempts/:id/ban (word, ci) — ban a word from one combination

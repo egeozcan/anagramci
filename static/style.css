@@ -671,6 +671,20 @@ input[aria-invalid="true"] { outline: 3px solid #f0a08f; }
 .over-note { margin-block: 0.4rem; font-weight: 600; color: var(--color-danger); }
 .done-note { color: var(--color-success); font-weight: 600; }
 
+/* Endings for the chosen words ---------------------------------------------- */
+.endings { margin-bottom: var(--spacing-md); }
+.endings h4 { font-family: var(--font-body); font-weight: 600; }
+.endings h4 .suggestion-count { margin-left: 0.35rem; }
+.ending-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.35rem; }
+.ending-chip { min-height: 36px; padding: 0.25rem 0.8rem; color: var(--color-text); background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-md); cursor: pointer; }
+.ending-chip b { font-weight: 600; color: var(--color-copper); }
+@media (hover: hover) { .ending-chip:hover { background: var(--color-copper-bg); border-color: var(--color-copper); } }
+.ending-chip--complete, .ending-chip--complete b { font-weight: 600; color: var(--color-success); }
+.ending-chip--complete { background: var(--color-success-bg); border-color: var(--color-success); }
+.ending-chips:not(.ending-chips--all) > .ending-chip--extra { display: none; }
+/* There a press means "hide", and these aren't in the list to begin with. */
+.panel--pruning .endings { display: none; }
+
 /* Suggestions --------------------------------------------------------------- */
 .suggestions-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--spacing-md) var(--spacing-sm); margin-bottom: var(--spacing-md); }
 .suggestions-search { position: relative; grid-column: 1 / -1; min-width: 0; }
@@ -732,7 +746,8 @@ input[aria-invalid="true"] { outline: 3px solid #f0a08f; }
 .panel-suggestions:not(:has(.fill-section[data-wait])) .group-note b { display: none; }
 .suggestion-group > summary { min-height: 36px; padding: 0.3rem 0; font-weight: 600; cursor: pointer; list-style: none; }
 .suggestion-group > summary::-webkit-details-marker { display: none; }
-.suggestion-words { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.35rem 0 0.25rem; }
+:is(.suggestion-words, .inflected-words) { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.35rem 0 0.25rem; }
+.inflected-title { margin-top: 0.25rem; font-family: var(--font-body); font-size: 1rem; font-weight: 600; color: var(--color-copper); }
 
 .word-chip-form { position: relative; display: inline-flex; align-items: center; }
 /* Pressed while the last change was still being saved. */
@@ -1038,6 +1053,15 @@ body:has(.toast:not([hidden])) { padding-bottom: 5rem; }
   .combination-panels:not(:has(.chosen-word-item, .panel-done)) .panel-remaining { padding: var(--spacing-md); }
 }
 
+@media (max-width: 640px) {
+  /* One line, however many endings there are. */
+  .endings { display: flex; align-items: center; gap: var(--spacing-sm); margin: 0 calc(-1 * var(--spacing-md)) var(--spacing-sm) 0; }
+  .endings h4 { flex: none; }
+  .endings h4 .suggestion-count { display: none; }
+  .ending-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 3px var(--spacing-md) 3px 3px; }
+  .ending-chips > * { flex: none; }
+}
+
 @media (max-width: 600px) {
   /* A long text keeps to three rows, the last ones, like the field below it. */
   .hero-tiles--long { max-height: 5.7rem; overflow: hidden; align-content: flex-end; }
@@ -1072,7 +1096,7 @@ body:has(.toast:not([hidden])) { padding-bottom: 5rem; }
 }
 
 @media (pointer: coarse) {
-  .btn-icon, .btn-sm, .word-chip, .fill-word, .fill-all, .hidden-word-chip, .reveal-badge, .btn-load-more, .fill-alts, .example, .length-jump, .toast-action, .view-switch button, .back-link, .suggestion-group > summary { min-height: 44px; }
+  .btn-icon, .btn-sm, .word-chip, .ending-chip, .fill-word, .fill-all, .hidden-word-chip, .reveal-badge, .btn-load-more, .fill-alts, .example, .length-jump, .toast-action, .view-switch button, .back-link, .suggestion-group > summary { min-height: 44px; }
   .btn-icon, .move-gap { min-width: 40px; }
   .drag-handle { display: none; }
   .word-note { margin-left: 0; }

@@ -103,6 +103,12 @@ test("onlyRespaced spots the source cut up differently, in any slot order", () =
   const sol = (...slots: string[][]) => ({ slots: slots.map((words) => ({ words })), lengths: slots.map((w) => w[0].length) });
   expect(onlyRespaced(sol(["bolu"], ["safran"]), "safranbolu")).toBe(true);
   expect(onlyRespaced(sol(["bolu"], ["farsan"]), "safranbolu")).toBe(false);
+  // Twenty equal words have one order, not 20! of them.
+  const ha = Array.from({ length: 20 }, () => ["ha"]);
+  expect(onlyRespaced(sol(...ha, ["renk"]), "ha".repeat(20) + "renk")).toBe(true);
+  expect(onlyRespaced(sol(...ha, ["renk"]), "ha".repeat(20) + "kren")).toBe(false);
+  const as = Array.from({ length: 20 }, (_, i) => ["a".repeat(i + 1)]);
+  expect(onlyRespaced(sol(...as, ["renk"]), "a".repeat(210) + "kren")).toBe(false);
 });
 
 describe("highlights", () => {

@@ -18,6 +18,8 @@ export interface FillResult {
   solutions: FillSolution[];
   /** True when the time budget or raw cap cut the search short. */
   truncated: boolean;
+  /** More solutions, each with at least one inflected word. */
+  inflected?: FillSolution[];
   /** Raw distinct solutions seen (before diversity cap / limit). */
   totalFound: number;
 }
@@ -204,7 +206,7 @@ function appeal(s: FillSolution): number {
 }
 
 /** In the list like any other word, but not what to greet someone with. */
-const COARSE = new Set("am bok çiş göt kaka kakalı kıç kaltak meme osuruk orospu pezevenk piç popo puşt seks sidik sik taşak yarak".split(" "));
+export const COARSE = new Set("am bok çiş göt kaka kakalı kıç kaltak meme osuruk orospu penis pezevenk piç popo puşt seks sidik sik taşak yarak".split(" "));
 
 /**
  * The few solutions worth reading first, whatever their word count. None when there is little to choose from anyway.
@@ -225,23 +227,28 @@ export function highlights(solutions: FillSolution[]): FillSolution[] {
 }
 
 /** Is the solution just the source cut up differently ("safranbolu" → "safran bolu")? */
-export function onlyRespaced(solution: FillSolution, sourceLetters: string): boolean {
-  const fits = (rest: string, slots: FillSolution["slots"]): boolean =>
-    slots.length === 0
-      ? rest === ""
-      : slots.some((slot, i) => slot.words.some((w) => {
-          const letters = w.replaceAll(" ", "");
-          return rest.startsWith(letters) && fits(rest.slice(letters.length), slots.toSpliced(i, 1));
-        }));
+export function onlyRespaced(solution: Pick<FillSolution, "slots">, sourceLetters: string): boolean {
+  let steps = 0; // six words take at most 1957; "a aa aaa …" would go on for ever
+  const fits = (rest: string, slots: FillSolution["slots"]): boolean => {
+    if (slots.length === 0) return rest === "";
+    if (++steps > 2000) return false;
+    const tried = new Set<string>(); // ten times "ha" have one order, not ten factorial
+    return slots.some((slot, i) => slot.words.some((w) => {
+      const letters = w.replaceAll(" ", "");
+      if (tried.has(letters) || !rest.startsWith(letters)) return false;
+      tried.add(letters);
+      return fits(rest.slice(letters.length), slots.toSpliced(i, 1));
+    }));
+  };
   return fits(sourceLetters, solution.slots);
 }
 
-/** Drop what would only spell the source again; `sourceWords` are those not chosen yet. */
-export function withoutSource(solutions: FillSolution[], sourceWords: string[]): FillSolution[] {
+/** Drop what would only spell the source again; `sourceWords` are those not chosen yet, spelled as `plain` spells them. */
+export function withoutSource(solutions: FillSolution[], sourceWords: string[], plain = (word: string) => word): FillSolution[] {
   return solutions.flatMap((sol) => {
     const left = [...sourceWords];
     const spellsSource = sol.slots.length === left.length && sol.slots.every((slot) => {
-      const at = left.findIndex((w) => slot.words.includes(w));
+      const at = left.findIndex((w) => slot.words.some((word) => plain(word) === w));
       if (at >= 0) left.splice(at, 1);
       return at >= 0;
     });
@@ -249,7 +256,7 @@ export function withoutSource(solutions: FillSolution[], sourceWords: string[]):
     // An alternative in one slot ("balık / balkı") still makes a real anagram.
     const i = sol.slots.findIndex((slot) => slot.words.length > 1);
     if (i < 0) return [];
-    const words = sol.slots[i].words.filter((w) => !sourceWords.includes(w));
+    const words = sol.slots[i].words.filter((w) => !sourceWords.includes(plain(w)));
     return words.length === 0 ? [] : [{ ...sol, slots: sol.slots.map((slot, j) => (j === i ? { ...slot, words } : slot)) }];
   });
 }

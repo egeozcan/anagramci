@@ -1,6 +1,8 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { DAWG } from "../dawg";
+import { buildLexicon } from "../suffixes";
+import type { Lexicon } from "../suffixes";
 
 interface WordListEntry {
   id: string;
@@ -8,7 +10,11 @@ interface WordListEntry {
   words: string[];
   dawg: DAWG;
   wordCount: number;
+  /** Is it exactly a word of the list? To the DAWG "kanunu" is one too, because of "kan unu". */
+  has(word: string): boolean;
   signals: WordSignals;
+  /** Which words take which endings; a list without one gets no inflected suggestions. */
+  lexicon?: Lexicon;
 }
 
 export interface WordSignals {
@@ -60,8 +66,9 @@ const store = new Map<string, WordListEntry>();
  * Each file becomes a word list entry keyed by filename (without extension).
  * Lines are trimmed; empty lines are skipped. Original casing is preserved
  * for display, but the DAWG receives lowercased words (Turkish locale).
+ * `lexiconDir` may hold a file of the same name about the words' endings.
  */
-export async function loadWordLists(dir: string): Promise<void> {
+export async function loadWordLists(dir: string, lexiconDir = "lexicon"): Promise<void> {
   const files = await readdir(dir);
   const txtFiles = files.filter((f) => f.endsWith(".txt")).sort();
 
@@ -81,6 +88,10 @@ export async function loadWordLists(dir: string): Promise<void> {
 
     const lowercasedWords = words.map((w) => w.toLocaleLowerCase("tr-TR"));
     const dawg = new DAWG(lowercasedWords);
+    const exact = new Set(lowercasedWords);
+    const has = (word: string) => exact.has(word);
+
+    const lexiconFile = Bun.file(join(lexiconDir, file));
 
     store.set(id, {
       id,
@@ -88,7 +99,9 @@ export async function loadWordLists(dir: string): Promise<void> {
       words,
       dawg,
       wordCount: words.length,
+      has,
       signals: wordSignals(lowercasedWords),
+      lexicon: (await lexiconFile.exists()) ? buildLexicon(await lexiconFile.text(), has) : undefined,
     });
   }
 }

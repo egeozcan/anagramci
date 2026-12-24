@@ -96,6 +96,9 @@
       needed[n] = (needed[n] || 0) + 1;
     }
 
+    // An ending needs only what the word it is put on doesn't have.
+    for (var had of wordChip.dataset.from || "") needed[mapping[had] || had]--;
+
     var letterChips = block.querySelectorAll(".letter-chip");
     for (var i = 0; i < letterChips.length; i++) {
       var lc = letterChips[i];
@@ -615,6 +618,7 @@
         c.hidden = !c.textContent.includes(q);
         c.classList.remove("swap-word--current");
       });
+      box.querySelectorAll(".inflected-title").forEach(function (title) { title.hidden = !title.nextElementSibling.querySelector(".swap-word:not([hidden])"); });
       box.classList.toggle("swap-panel--none", chips().length === 0);
     });
     return {
@@ -878,6 +882,28 @@
     if (group) group.classList.add("fill-group--expanded");
   });
 
+  // Loading more words replaces the button: go on from the first new one.
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var more = e.detail.target;
+    if (!e.detail.shouldSwap || !more || !more.matches(".btn-load-more") || document.activeElement !== more) return;
+    var last = more.previousElementSibling;
+    document.addEventListener("htmx:afterSettle", function goOnReading(settled) {
+      if (settled.detail.xhr !== e.detail.xhr) return;
+      document.removeEventListener("htmx:afterSettle", goOnReading);
+      var next = last && last.nextElementSibling;
+      if (next) (next.querySelector(".word-chip") || next).focus({ preventScroll: true });
+    });
+  });
+
+  document.addEventListener("click", function (e) {
+    var more = e.target.closest(".endings-more");
+    if (!more) return;
+    var chips = more.parentNode;
+    chips.classList.add("ending-chips--all");
+    more.remove();
+    chips.querySelector(".ending-chip--extra").focus({ preventScroll: true });
+  });
+
   // Hover: row → whole-phrase preview in the summary; token → letter highlight.
   var activeFillRow = null;
   var activeFillWord = null;
@@ -912,7 +938,7 @@
       }
     }
 
-    var word = e.target.closest(".fill-word");
+    var word = e.target.closest(".fill-word, .ending-chip");
     if (word !== activeFillWord) {
       clearFillWord();
       if (word) {
@@ -973,10 +999,11 @@
       panel.classList.toggle("panel--solvers", !!panel.querySelector(".word-chip--solves"));
       var query = panel.querySelector(".suggestions-search input[type=search]");
       if (!sort || (query && query.value.trim())) return;
-      panel.querySelectorAll("section.suggestion-group .suggestion-words").forEach(function (list) {
+      panel.querySelectorAll("section.suggestion-group :is(.suggestion-words, .inflected-words)").forEach(function (list) {
         var forms = Array.from(list.querySelectorAll(".word-chip-form"));
         var first = forms.filter(function (f) { return f.querySelector(".word-chip--solves"); });
         if (first.length < forms.length) list.prepend.apply(list, first);
+        if (list.matches(".inflected-words")) return; // the server sends few of those at a time
         if (forms.length <= GROUP_CAP + 4 || stateOf(blockIndex(panel.closest(".combination-block"))).opened[list.parentNode.id] || /^starters/.test(list.parentNode.id)) return;
         list.classList.add("suggestion-words--capped");
         if (list.querySelector(".btn-uncap")) return;
@@ -1130,8 +1157,9 @@
   // -------------------------------------------------------------------------
   var saving = false;
   var waiting = [];   // functions
+  var goOn = function () { if (waiting.length) waiting.shift()(); };
   var lastPress = "";
-  var HELD = ".word-chip, .fill-word, .fill-all, .btn-step-back, .btn-ban, .btn-hide, .hidden-word-chip, .btn-remove, .btn-move-up, .btn-move-down";
+  var HELD = ".word-chip, .fill-word, .fill-all, .btn-step-back, .btn-ban, .btn-hide, .hidden-word-chip, .btn-remove, .btn-move-up, .btn-move-down, [data-to]";
 
   /** Add a word once the change under way is done; `fits`: only if its letters are still there. */
   function chooseLater(block, word, fits) {
@@ -1149,7 +1177,7 @@
     var btn = e.target.closest(".combination-block button");
     // While pruning, a word passes its press on to its own ⊘ or ×.
     if (!btn || !btn.matches(HELD) || (btn.matches(".word-chip, .fill-word") && btn.closest(".panel--pruning"))) return;
-    var nameOf = function (b) { return b.className.replace(" is-waiting", "") + b.getAttribute("aria-label") + b.textContent; };
+    var nameOf = function (b) { return b.dataset.to ? b.dataset.from + " → " + b.dataset.to : b.className.replace(" is-waiting", "") + b.getAttribute("aria-label") + b.textContent; };
     var name = nameOf(btn);
     var again = name === lastPress && !btn.matches(".btn-move-up, .btn-move-down"); // a double click
     lastPress = name;
@@ -1162,8 +1190,13 @@
     if (btn.matches(".word-chip")) return chooseLater(block, btn.form.elements.word.value, true);
     if (btn.matches(".fill-word, .fill-all")) return chooseLater(block, JSON.parse(btn.getAttribute("hx-vals")).word, true);
     waiting.push(function () {
-      var same = Array.from(document.querySelectorAll("#" + block.id + " button")).find(function (b) { return nameOf(b) === name; });
-      if (same) same.click();
+      var buttons = Array.from(document.querySelectorAll("#" + block.id + " button"));
+      var same = buttons.find(function (b) { return nameOf(b) === name; });
+      // "renkli", then "renkler" for the same "renk": the word has another ending by now.
+      if (!same && btn.dataset.to) same = buttons.find(function (b) { return b.dataset.to === btn.dataset.to && b.dataset.i === btn.dataset.i; });
+      if (same) return same.click();
+      if (btn.dataset.to) toast("“" + btn.dataset.from + "” yerine “" + btn.dataset.to + "” konamadı.");
+      goOn(); // no request, so nothing else would
     });
   }, true);
 
@@ -1189,7 +1222,7 @@
       setTimeout(function () {
         saving = false;
         lastPress = "";
-        if (waiting.length) waiting.shift()();
+        goOn();
       }, htmx.config.defaultSettleDelay);
     });
   }, true);
@@ -1201,14 +1234,20 @@
   var undone = null;  // refocus for the block an undo re-renders
   var removed = null; // { index, word } just taken out
   var undo = null;    // { ci, words } before the last added word
+  var swapped = null; // { ci, words, from, to } before the last ending
   var CONTROLS = [".suggestions-search input[type=search]", ".btn-move-up", ".btn-move-down", ".btn-edit-word", ".btn-remove", ".word-chip",
-    ".fill-all", ".fill-word", ".btn-ban", ".btn-hide", ".hidden-word-chip"];
+    ".fill-all", ".fill-word", ".btn-ban", ".btn-hide", ".hidden-word-chip", "[data-to]"];
 
   document.addEventListener("htmx:beforeRequest", function (e) {
     var target = e.detail.target;
     var active = document.activeElement;
     var block = active && active.closest(".combination-block");
-    refocus = undo = removed = null;
+    refocus = undo = removed = swapped = null;
+    var ending = e.detail.elt.closest("[data-to]");
+    if (ending) {
+      var from = ending.closest(".combination-block");
+      swapped = { ci: blockIndex(from), words: getWordsFromPanel(from.querySelector(".panel-chosen")), from: ending.dataset.from, to: ending.dataset.to };
+    }
     var gone = e.detail.requestConfig.verb === "delete" && e.detail.elt.closest(".chosen-word-item");
     if (gone) removed = { index: parseInt(gone.dataset.index, 10), word: gone.querySelector(".chosen-word-text").textContent };
     if (!block || !target || !(target === block || target.classList.contains("combinations-container"))) return;
@@ -1331,6 +1370,12 @@
         var words = getWordsFromPanel(panel);
         words.splice(back.index, 0, back.word);
         submitWords(panel, words);
+      } });
+    }
+    if (swapped) {
+      var before = swapped;
+      toast("“" + before.from + "” yerine “" + before.to + "”", { label: "Geri al", focus: { block: block.id, selector: "[data-to]", index: 0 }, run: function () {
+        submitWords(document.getElementById("chosen-words-" + before.ci), before.words);
       } });
     }
     // Deep in the list the phrase is off screen: confirm there, with a way back.

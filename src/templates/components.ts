@@ -3,6 +3,7 @@ import type { MappingData } from "../store/mappings";
 import type { DAWGResult } from "../dawg";
 import type { FillResult, FillSolution } from "../fill";
 import { highlights } from "../fill";
+import type { EndingChoice } from "../inflections";
 import { buildMappingNormalizer, charOverflowMasks, computeCharMapping, computeRemainingPool, LETTER_RE, overflowingWords } from "../anagram";
 import { buildPuzzle, isPuzzle } from "../reveal-puzzle";
 /** attemptId + exact words → slug of an existing reveal of them, or null. */
@@ -221,6 +222,9 @@ export function workspaceContent(
 // Combination block
 // ---------------------------------------------------------------------------
 
+/** Inflected words by length: the first few, and how many there are. */
+export type InflectedGroups = Map<number, { words: string[]; total: number }>;
+
 export interface SuggestionsData {
   results: Map<number, DAWGResult[]>;
   totalByGroup: Map<number, number>;
@@ -231,6 +235,9 @@ export interface SuggestionsData {
   unknownWords?: string[];
   /** Good first words when the source is long. */
   starters?: string[];
+  inflected?: InflectedGroups;
+  /** Other forms of the chosen words. */
+  endings?: EndingChoice[];
   /** Tamamla solutions; undefined renders a lazy-loading placeholder. */
   fill?: FillResult;
   /** A reveal with the chosen words in another order. */
@@ -352,6 +359,7 @@ export function combinationBlock(
   const masks = over.length > 0 ? charOverflowMasks(sourceText, chosenWords, normalizer) : [];
   const overLetters = masks.flatMap((mask, w) => [...chosenWords[w]].filter((_, c) => mask[c]));
   const openAttr = open ? " open" : "";
+  const { endings = [], inflected } = suggestions;
   return `<details class="combination-block" id="combination-${ci}" data-mapping="${mappingJson}" data-source-text="${escapeHtml(sourceText)}"${openAttr}>
   <summary class="combination-header">
     <span class="combination-label"><span>(${ci + 1})</span></span>
@@ -367,7 +375,7 @@ export function combinationBlock(
     ${chosenWordsPanel(chosenWords, attemptId, ci, suggestions.unknownWords, masks)}
     ${remainingLettersDisplay(remainingPool, ci, chosenWords, overLetters)}
     </div>
-    ${done || suggestionsPanel(suggestions.results, "", 1, attemptId, suggestions.totalByGroup, ci, remainingLetterCount, fillSection(suggestions.fill, remainingPool, chosenWords, attemptId, ci, { over, banned: suggestions.bannedWords }), suggestions.hiddenWords ?? [], suggestions.bannedWords ?? [], suggestions.starters)}
+    ${done || suggestionsPanel(suggestions.results, "", 1, attemptId, suggestions.totalByGroup, ci, remainingLetterCount, fillSection(suggestions.fill, remainingPool, chosenWords, attemptId, ci, { over, banned: suggestions.bannedWords, endings }), suggestions.hiddenWords ?? [], suggestions.bannedWords ?? [], suggestions.starters, inflected, endingsRow(endings, chosenWords, attemptId, ci))}
   </div>
 </details>`;
 }
@@ -493,10 +501,10 @@ export function remainingLettersDisplay(pool: Map<string, number>, ci: number = 
 // Suggestions panel
 // ---------------------------------------------------------------------------
 
-/** "(281)" on the words tab, "(5 / 281)" while searching. */
+/** "(281)" on the words tab, "(5 / 281)" while searching (which also looks further than the tab does). */
 export function wordCount(ci: number, total: number, found: number | null = null, oob = false): string {
   const n = (x: number) => x.toLocaleString("tr-TR");
-  return `<span id="word-count-${ci}" class="suggestion-count"${oob ? ' hx-swap-oob="true"' : ""}>(${found === null ? "" : `${n(found)} / `}${n(total)})</span>`;
+  return `<span id="word-count-${ci}" class="suggestion-count"${oob ? ' hx-swap-oob="true"' : ""}>(${found === null ? n(total) : found > total ? n(found) : `${n(found)} / ${n(total)}`})</span>`;
 }
 
 export function suggestionsPanel(
@@ -511,9 +519,11 @@ export function suggestionsPanel(
   hiddenWords: string[] = [],
   bannedWords: string[] = [],
   starters: string[] = [],
+  inflected: InflectedGroups = new Map(),
+  endingsHtml: string = "",
 ): string {
   const escapedQuery = escapeHtml(query);
-  const wordTotal = [...totalByGroup.values()].reduce((a, b) => a + b, 0);
+  const wordTotal = [...totalByGroup.values(), ...[...inflected.values()].map((g) => g.total)].reduce((a, b) => a + b, 0);
 
   // Nothing left to search for once every letter is used.
   const searchBox = remainingLetterCount === 0 ? "" : `<div class="suggestions-toolbar">
@@ -545,12 +555,13 @@ export function suggestionsPanel(
 <button type="button" class="btn btn-quiet btn-prune" aria-pressed="false" title="İstemediğin kelimeleri listeden çıkar">${ICON_HIDE}<span class="prune-off">Kelime gizle</span><span class="prune-off prune-off--short">Gizle</span><span class="prune-on">Bitti</span></button>
 </div>`;
 
-  const groupsHtml = suggestionsResults(results, query, page, attemptId, totalByGroup, ci, remainingLetterCount, starters);
+  const groupsHtml = suggestionsResults(results, query, page, attemptId, totalByGroup, ci, remainingLetterCount, starters, [], inflected);
   // Solutions first when there are (or may yet be) any.
   const view = /fill-group|fill-section--lazy/.test(fillHtml) ? "fill" : "words";
 
   return `<div id="suggestions-${ci}" class="panel panel-suggestions" data-view="${view}">
   <h3>Öneriler</h3>
+  ${endingsHtml}
   ${searchBox}
   ${fillHtml}
   <div id="suggestions-results-${ci}" class="suggestion-groups">
@@ -596,21 +607,23 @@ export function suggestionsResults(
   remainingLetterCount: number = 0,
   starters: string[] = [],
   lacking: string[] = [],
+  inflected: InflectedGroups = new Map(),
 ): string {
   // The search field also takes words of one's own; what was typed comes first.
   const typed = query.trim().toLocaleLowerCase("tr-TR");
-  const known = [...results.values()].some((words) => words.some((r) => r.word === typed));
+  const known = [...results.values()].some((words) => words.some((r) => r.word === typed)) || [...inflected.values()].some((g) => g.words.includes(typed));
+  const none = results.size === 0 && inflected.size === 0;
   const addTyped = LETTER_RE.test(typed)
     ? `<form class="add-typed" hx-post="/attempts/${encodeURIComponent(attemptId)}/choose" hx-target="#combination-${ci}" hx-swap="outerHTML">
   <input type="hidden" name="word" value="${escapeHtml(typed)}">
   <input type="hidden" name="ci" value="${ci}">
-  <button type="submit" class="btn ${lacking.length > 0 || results.size > 0 ? "btn-secondary" : "btn-primary"} btn-sm">“${escapeHtml(typed)}” ekle</button>
+  <button type="submit" class="btn ${lacking.length > 0 || !none ? "btn-secondary" : "btn-primary"} btn-sm">“${escapeHtml(typed)}” ekle</button>
   <span>${known ? "Enter da ekler" : lacking.length > 0 ? `Kalan harflerde yok: ${lacking.map(escapeHtml).join(", ")}` : "Önerilerde yok, yine de ekleyebilirsin"}</span>
 </form>`
     : "";
 
-  if (results.size === 0 && addTyped) return addTyped;
-  if (results.size === 0) {
+  if (none && addTyped) return addTyped;
+  if (none) {
     const msg = remainingLetterCount === 0
       ? "Eklenecek harf kalmadı ama fazla harf var. Bir kelimeyi kısalt ya da çıkar."
       : query
@@ -619,10 +632,12 @@ export function suggestionsResults(
     return `${addTyped}<p class="empty-state${query ? "" : " empty-state--no-words"}">${msg}</p>`;
   }
 
-  const sortedGroups = [...results.entries()].sort((a, b) => b[0] - a[0]);
+  const sortedGroups = [...new Set([...results.keys(), ...inflected.keys()])].sort((a, b) => b - a).map((n) => [n, results.get(n) ?? []] as const);
+  /** Words of `len` letters, inflected ones too. */
+  const count = (len: number) => (totalByGroup.get(len) ?? 0) + (inflected.get(len)?.total ?? 0);
 
   const hasBar = sortedGroups.length >= 5;
-  const jumps = hasBar && [...totalByGroup.values()].reduce((a, b) => a + b, 0) >= LONG_LIST
+  const jumps = hasBar && sortedGroups.reduce((n, [len]) => n + count(len), 0) >= LONG_LIST
     ? `<div class="length-jumps" role="group" aria-label="Gösterilecek kelime uzunluğu"><span>Harf<i> sayısı</i></span>${lengthButtons(sortedGroups.map(([n]) => n), ci, starters.length > 0)}</div>`
     : "";
 
@@ -635,8 +650,8 @@ export function suggestionsResults(
     : "";
 
   // The many two and three letter words wait behind a button, unless there is little else.
-  const longer = sortedGroups.reduce((n, [len]) => n + (len > 3 ? totalByGroup.get(len) ?? 0 : 0), 0);
-  const shortTotal = sortedGroups.reduce((n, [len]) => n + (len <= 3 ? totalByGroup.get(len) ?? 0 : 0), 0);
+  const longer = sortedGroups.reduce((n, [len]) => n + (len > 3 ? count(len) : 0), 0);
+  const shortTotal = sortedGroups.reduce((n, [len]) => n + (len <= 3 ? count(len) : 0), 0);
   const foldShort = hasBar && !query && starters.length === 0 && longer >= 20 && shortTotal > 0;
   const shortButton = foldShort ? `<button type="button" class="btn btn-load-more btn-short-words">Kısa kelimeleri göster (${shortTotal})</button>` : "";
   const solverNote = `<p class="solver-note"><span aria-hidden="true"></span>Önce hazır çözümlerde geçenler</p>`;
@@ -656,17 +671,58 @@ export function suggestionsResults(
         : "";
 
       const id = `suggestion-group-${ci}-${letterCount}`;
-      const head = `${letterCount} harf <span class="suggestion-count">(${total.toLocaleString("tr-TR")} kelime)</span>`;
-      const body = `<div class="suggestion-words">
+      const head = `${letterCount} harf${total > 0 ? ` <span class="suggestion-count">(${total.toLocaleString("tr-TR")} kelime)</span>` : ""}`;
+      const forms = inflected.get(letterCount);
+      const body = (total > 0 ? `<div class="suggestion-words">
     ${wordChips}
     ${loadMore}
-  </div>`;
+  </div>` : "") + (forms ? `<h5 class="inflected-title">Ekli <span class="suggestion-count">(${forms.total.toLocaleString("tr-TR")})</span></h5>
+  <div class="inflected-words">
+    ${forms.words.map((w) => wordChipForm(w, attemptId, ci, isCompleteGroup)).join("")}
+    ${moreInflected(attemptId, ci, query, letterCount, 2, forms.total - forms.words.length)}
+  </div>` : "");
       return `<section class="suggestion-group${foldShort && letterCount <= 3 ? " suggestion-group--short" : ""}" id="${id}" data-total="${total}" aria-labelledby="${id}-title"${(hasBar && starters.length > 0) || (foldShort && letterCount <= 3) ? " hidden" : ""}>
   <h4 id="${id}-title">${head}</h4>
   ${body}
 </section>`;
     })
     .join("\n") + shortButton;
+}
+
+/** Loads the next page of inflected words of one length in its own place. */
+export function moreInflected(attemptId: string, ci: number, query: string, letterCount: number, page: number, left: number): string {
+  if (left <= 0) return "";
+  return `<button class="btn btn-load-more"
+  hx-get="/attempts/${encodeURIComponent(attemptId)}/suggestions?q=${encodeURIComponent(query)}&page=${page}&group=${letterCount}&ekli=1&ci=${ci}"
+  hx-swap="outerHTML">Daha fazla göster (${left.toLocaleString("tr-TR")})</button>`;
+}
+
+// ---------------------------------------------------------------------------
+// Endings for the chosen words
+// ---------------------------------------------------------------------------
+
+const ENDINGS_VISIBLE = 10;
+
+/** Puts another form in place of a chosen word. */
+function endingAttrs({ i, from, word }: EndingChoice, chosenWords: string[], attemptId: string, ci: number): string {
+  const words = chosenWords.with(i, word).map((w, n) => [`word_${n}`, w]);
+  return `hx-put="/attempts/${encodeURIComponent(attemptId)}/chosen"
+    hx-vals="${hxVals({ ci: String(ci), ...Object.fromEntries(words) })}"
+    hx-target="#combination-${ci}"
+    hx-swap="outerHTML"
+    data-i="${i}" data-from="${escapeHtml(from)}" data-to="${escapeHtml(word)}"`;
+}
+
+function endingsRow(endings: EndingChoice[], chosenWords: string[], attemptId: string, ci: number): string {
+  if (endings.length === 0) return "";
+  const chips = endings.map((e, n) => `<button type="button" class="ending-chip${e.completes ? " ending-chip--complete" : ""}${n >= ENDINGS_VISIBLE ? " ending-chip--extra" : ""}"
+    ${endingAttrs(e, chosenWords, attemptId, ci)}
+    aria-label="${escapeHtml(e.from)} yerine ${escapeHtml(e.word)}">${escapeHtml(e.base)}${e.ending ? `<b>${escapeHtml(e.ending)}</b>` : ""}</button>`).join("");
+  const extra = endings.length - ENDINGS_VISIBLE;
+  return `<section class="endings" aria-labelledby="endings-${ci}">
+  <h4 id="endings-${ci}">Ek getir <span class="suggestion-count">Seçtiğin kelimenin yerine geçer</span></h4>
+  <div class="ending-chips">${chips}${extra > 0 ? `<button type="button" class="btn btn-load-more endings-more">Daha fazla (${extra})</button>` : ""}</div>
+</section>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -715,16 +771,16 @@ export function wordChipForm(word: string, attemptId: string, ci: number, comple
 }
 
 /** What fits in place of the word being edited; app.js puts a pressed one into the field and saves. */
-export function swapWords(word: string, words: { word: string; solves: boolean }[]): string {
-  if (words.length === 0) return `<p class="empty-state">“${escapeHtml(word)}” yerine sığan başka kelime yok.</p>`;
-  const all = words.every((w) => w.solves);
-  const chips = words
+export function swapWords(word: string, words: { word: string; solves: boolean }[], forms: { word: string; solves: boolean }[] = []): string {
+  if (words.length === 0 && forms.length === 0) return `<p class="empty-state">“${escapeHtml(word)}” yerine sığan başka kelime yok.</p>`;
+  const all = [...words, ...forms].every((w) => w.solves);
+  const chips = (list: typeof words) => `<div class="suggestion-words">${list
     .map((w) => `<button type="button" tabindex="-1" class="word-chip swap-word${w.solves && !all ? " word-chip--solves" : ""}">${escapeHtml(w.word)}</button>`)
-    .join("");
-  const note = all ? `<p class="group-note">Hepsiyle, kalan harflerin tamamını kullanan bir çözüm var.</p>` : words.some((w) => w.solves) ? `<p class="solver-note"><span aria-hidden="true"></span>Kalan bütün harfleri de kullanabilenler</p>` : "";
+    .join("")}</div>`;
+  const note = all ? `<p class="group-note">Hepsiyle, kalan harflerin tamamını kullanan bir çözüm var.</p>` : [...words, ...forms].some((w) => w.solves) ? `<p class="solver-note"><span aria-hidden="true"></span>Kalan bütün harfleri de kullanabilenler</p>` : "";
   return `<h4>“${escapeHtml(word)}” yerine sığanlar</h4>
 ${note}
-<div class="suggestion-words">${chips}</div>`;
+${forms.length === 0 ? chips(words) : `<h5 class="inflected-title">Ekli hâlleri</h5>${chips(forms)}${words.length > 0 ? `<h5 class="inflected-title">Başka kelimeler</h5>${chips(words)}` : ""}`}`;
 }
 
 function hiddenWordsBar(hiddenWords: string[], attemptId: string): string {
@@ -817,7 +873,7 @@ export function fillSection(
   chosenWords: string[],
   attemptId: string,
   ci: number,
-  { over = [], banned = [] }: { over?: string[]; banned?: string[] } = {},
+  { over = [], banned = [], endings = [] }: { over?: string[]; banned?: string[]; endings?: EndingChoice[] } = {},
 ): string {
   let remaining = 0;
   for (const c of remainingPool.values()) remaining += c;
@@ -842,12 +898,16 @@ export function fillSection(
   <div class="over-actions">${overButtons(over, chosenWords, attemptId, ci)}</div></div>`;
   }
   // Shown above the word list too: more words can't rescue this choice, going back one can.
-  const deadEnd = (msg: string) => `<div id="${id}" class="fill-section fill-section--dead-end">${title}<p class="empty-state">${msg}</p>
+  const last = endings.find((e) => e.completes);
+  const deadEnd = (msg: string) => last ? `<div id="${id}" class="fill-section fill-section--dead-end">${title}<p class="empty-state">Kalan harfler bir ekle bitiyor:</p>
+  <button type="button" class="btn btn-secondary btn-sm ending-finish"
+    ${endingAttrs(last, chosenWords, attemptId, ci)}>“${escapeHtml(last.from)}” yerine “${escapeHtml(last.word)}” yaz</button></div>` : `<div id="${id}" class="fill-section fill-section--dead-end">${title}<p class="empty-state">${msg}</p>
   <button type="button" class="btn btn-secondary btn-sm btn-step-back"
     hx-delete="/attempts/${encodeURIComponent(attemptId)}/chosen/${chosenWords.length - 1}?ci=${ci}"
     hx-target="#combination-${ci}"
     hx-swap="outerHTML">“${escapeHtml(chosenWords[chosenWords.length - 1])}” kelimesini çıkar</button></div>`;
-  if (fill.solutions.length === 0) {
+  const inflected = fill.inflected ?? [];
+  if (fill.solutions.length === 0 && inflected.length === 0) {
     if (remaining < 3 && chosenWords.length > 0) return deadEnd("Kalan harfler bir kelimeye yetmiyor.");
     const msg = fill.truncated || (chosenWords.length === 0 && remaining > 25)
       ? "Bu kadar çok harfle hemen çözüm çıkmadı. Kelimeler sekmesinden birkaç kelime seç; harfler azaldıkça çözümler burada belirir."
@@ -869,6 +929,21 @@ export function fillSection(
   </div>
 </details>
 `;
+  const rows = (sols: FillSolution[]) => sols
+    .map((sol, i) => {
+      const row = fillRow(sol, chosenWords, attemptId, ci);
+      return i < FILL_VISIBLE_ROWS ? row : row.replace('class="fill-row"', 'class="fill-row fill-row--extra"');
+    })
+    .join("\n");
+  const more = (sols: FillSolution[]) => sols.length > FILL_VISIBLE_ROWS ? `<button type="button" class="btn btn-load-more fill-more">Daha fazla (${sols.length - FILL_VISIBLE_ROWS})</button>` : "";
+  const inflectedHtml = inflected.length === 0 ? "" : `<details class="suggestion-group fill-group" open>
+  <summary>Ekli kelimelerle <span class="suggestion-count">(<span class="fill-count">${inflected.length}</span>)</span></summary>
+  <div class="fill-rows">
+    ${rows(inflected)}
+    ${more(inflected)}
+  </div>
+</details>
+`;
   const byK = new Map<number, FillSolution[]>();
   for (const sol of fill.solutions) {
     if (best.includes(sol)) continue;
@@ -883,23 +958,15 @@ export function fillSection(
   let rowsOpen = 0;
   const openUpTo = best.length >= 4 ? 0 : ks.find((k) => k >= 2 && (rowsOpen += byK.get(k)!.length) >= FILL_VISIBLE_ROWS) ?? lastK;
 
-  const groups = (bestHtml + ks
+  const groups = (bestHtml + inflectedHtml + ks
     .map((k) => {
       const sols = byK.get(k)!;
       const plus = fill.truncated && k === lastK ? "+" : "";
-      const rows = sols
-        .map((sol, i) => {
-          const row = fillRow(sol, chosenWords, attemptId, ci);
-          return i < FILL_VISIBLE_ROWS ? row : row.replace('class="fill-row"', 'class="fill-row fill-row--extra"');
-        })
-        .join("\n");
-      const extra = sols.length - FILL_VISIBLE_ROWS;
-      const more = extra > 0 ? `<button type="button" class="btn btn-load-more fill-more">Daha fazla (${extra})</button>` : "";
       return `<details class="suggestion-group fill-group" data-k="${k}"${k <= openUpTo ? " open" : ""}>
   <summary>${k} kelime <span class="suggestion-count">(<span class="fill-count">${sols.length}</span>${plus})</span></summary>
   <div class="fill-rows">
-    ${rows}
-    ${more}
+    ${rows(sols)}
+    ${more(sols)}
   </div>
 </details>`;
     })
