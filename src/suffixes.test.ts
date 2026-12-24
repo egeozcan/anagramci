@@ -274,7 +274,9 @@ describe("Lexicon", () => {
 
   test("hats: people write kağıt, the list kâğıt", () => {
     expect(lexicon.has("kağıdı")).toBe(true);
-    expect(formsFor("kağıt")).toContain("kâğıdı");
+    expect(formsFor("kağıt")).toContain("kağıdı"); // as it was typed
+    expect(formsFor("kâğıt")).toContain("kâğıdı");
+    expect([...formsFor("kağıt")].filter((f) => /[âîû]/.test(f))).toEqual([]);
     expect(formsFor("kar")).not.toContain("kârı"); // snow, not profit
   });
 

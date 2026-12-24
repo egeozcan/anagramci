@@ -58,8 +58,9 @@ export interface EndingChoice extends OtherForm {
   i: number;
 }
 
-/** The same words in another order, or in letters that count as the same, are the same text. */
-const inOrder = (words: string[], mapping: Map<string, string>) => words.map((w) => plainLetters(w, mapping)).sort().join(" ");
+/** Do these words, in some order, only spell the source again: "deniz kızı" for "Denizkızı", "hikâye" for "hikaye"? */
+const spellsSource = (words: string[], sourceText: string, mapping: Map<string, string>) =>
+  onlyRespaced({ slots: words.map((w) => ({ words: [plainLetters(w, mapping)] })) }, plainLetters(sourceText, mapping));
 
 /** Forms that fit in place of `from`, next to the `others`, those that finish the anagram first; not one that would only spell the source again. */
 export function otherForms(
@@ -70,12 +71,11 @@ export function otherForms(
   mapping: Map<string, string>,
   { hidden, excluded }: Unwanted,
 ): OtherForm[] {
-  const source = inOrder(sourceText.toLocaleLowerCase("tr-TR").split(/[^\p{L}]+/u).filter(Boolean), mapping);
   const pool = computeRemainingPool(sourceText, others, mapping);
   const letters = size(pool);
   return lexicon.siblings(from.toLocaleLowerCase("tr-TR"))
     .filter(({ word, of }) => !excluded.has(word) && !hidden.has(of) && !others.includes(word)
-      && lackingLetters(pool, word, mapping).length === 0 && inOrder([...others, word], mapping) !== source)
+      && lackingLetters(pool, word, mapping).length === 0 && !spellsSource([...others, word], sourceText, mapping))
     .map(({ word, base, ending }) => ({ word, base, ending, completes: word.length === letters }))
     .sort((a, b) => Number(b.completes) - Number(a.completes));
 }
@@ -133,11 +133,8 @@ export function inflectedSolutions(
   const plain = (w: string) => plainLetters(w, mapping);
   const left = sourceWords.map(plain);
   for (const w of chosen.map(plain)) if (left.includes(w)) left.splice(left.indexOf(w), 1);
-  const plainly = (s: FillSolution) => ({ ...s, slots: s.slots.map(({ words }) => ({ words: words.map(plain) })) });
-  return withoutSource(solutions, left)
-    .filter((s) => s.slots.some(({ words }) => isInflected.has(words[0]))
-      && inOrder(s.slots.map(({ words }) => words[0]), mapping) !== inOrder(left, mapping)
-      && !(chosen.length === 0 && onlyRespaced(plainly(s), sourceWords.map(plain).join(""))))
+  return withoutSource(solutions, left, plain)
+    .filter(({ slots }) => slots.some(({ words }) => isInflected.has(words[0])) && !spellsSource([...chosen, ...slots.map(({ words }) => words[0])], sourceWords.join(""), mapping))
     .sort((a, b) => b.known - a.known + 0.8 * (a.slots.length - b.slots.length))
     .slice(0, SOLUTION_COUNT);
 }

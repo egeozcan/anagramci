@@ -227,7 +227,7 @@ export function highlights(solutions: FillSolution[]): FillSolution[] {
 }
 
 /** Is the solution just the source cut up differently ("safranbolu" → "safran bolu")? */
-export function onlyRespaced(solution: FillSolution, sourceLetters: string): boolean {
+export function onlyRespaced(solution: Pick<FillSolution, "slots">, sourceLetters: string): boolean {
   const fits = (rest: string, slots: FillSolution["slots"]): boolean =>
     slots.length === 0
       ? rest === ""
@@ -238,12 +238,12 @@ export function onlyRespaced(solution: FillSolution, sourceLetters: string): boo
   return fits(sourceLetters, solution.slots);
 }
 
-/** Drop what would only spell the source again; `sourceWords` are those not chosen yet. */
-export function withoutSource(solutions: FillSolution[], sourceWords: string[]): FillSolution[] {
+/** Drop what would only spell the source again; `sourceWords` are those not chosen yet, spelled as `plain` spells them. */
+export function withoutSource(solutions: FillSolution[], sourceWords: string[], plain = (word: string) => word): FillSolution[] {
   return solutions.flatMap((sol) => {
     const left = [...sourceWords];
     const spellsSource = sol.slots.length === left.length && sol.slots.every((slot) => {
-      const at = left.findIndex((w) => slot.words.includes(w));
+      const at = left.findIndex((w) => slot.words.some((word) => plain(word) === w));
       if (at >= 0) left.splice(at, 1);
       return at >= 0;
     });
@@ -251,7 +251,7 @@ export function withoutSource(solutions: FillSolution[], sourceWords: string[]):
     // An alternative in one slot ("balık / balkı") still makes a real anagram.
     const i = sol.slots.findIndex((slot) => slot.words.length > 1);
     if (i < 0) return [];
-    const words = sol.slots[i].words.filter((w) => !sourceWords.includes(w));
+    const words = sol.slots[i].words.filter((w) => !sourceWords.includes(plain(w)));
     return words.length === 0 ? [] : [{ ...sol, slots: sol.slots.map((slot, j) => (j === i ? { ...slot, words } : slot)) }];
   });
 }

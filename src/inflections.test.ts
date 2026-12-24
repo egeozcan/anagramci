@@ -16,6 +16,12 @@ describe("otherForms", () => {
     expect(forms("lerCicek", "çiçek")).toContain("çiçekler");
   });
 
+  test("nor with a space in it: denizkızları, deniz kızları", () => {
+    expect(forms("mor çiçekler", "çiçek", ["mor"])).not.toContain("çiçekler");
+    expect(forms("morçiçekler", "çiçek", ["mor"])).not.toContain("çiçekler");
+    expect(forms("çiçekmorler", "çiçek", ["mor"])).toContain("çiçekler");
+  });
+
   test("a word typed with a capital has endings too", () => {
     expect(forms("lerCicek", "Çiçek")).toEqual(forms("lerCicek", "çiçek"));
   });
@@ -43,5 +49,15 @@ describe("with a letter mapping", () => {
     expect(solutions("güzel hikayeler")).toEqual([]);
     expect(solutions("güzel hikayeler", ["güzel"])).toEqual([]);
     expect(solutions("lerhikaye")).toEqual(["hikâyeler"]);
+  });
+
+  test("nor is it one of a solution's alternatives", async () => {
+    const words = ["almak", "atılmak", "kalem"];
+    const lexicon = buildLexicon(await Bun.file("lexicon/turkce_kelime_listesi.txt").text(), (w) => words.includes(w));
+    const mapping = buildMappingNormalizer([["ş", "s"]]);
+    const pool = textToPool("almıştı", mapping);
+    const forms = inflectedWords(lexicon, pool, mapping, nothing, (w) => words.includes(w));
+    const found = inflectedSolutions(lexicon, [], forms, pool, mapping, { familiarity: () => 0, sourceWords: ["almıştı", "kalem"], chosen: ["kalem"] });
+    expect(found.flatMap((s) => s.slots.flatMap((slot) => slot.words))).toEqual(["atılmış"]);
   });
 });

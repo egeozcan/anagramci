@@ -340,10 +340,10 @@ export function buildLexicon(text: string, inList: (word: string) => boolean): L
     const own = (e: Entry) => Number(spelled(e.stem.word) === word);
     return [...found].sort(([a, usualA], [b, usualB]) => own(b) - own(a) || b.stem.known + usualB - a.stem.known - usualA).map(([entry]) => entry);
   };
-  const entriesOf = (word: string) => {
-    const exact = readings(word, (w) => w);
-    return exact.length > 0 ? exact : readings(withoutHats(word), withoutHats);
-  };
+  const asIs = (w: string) => w;
+  /** "kağıt" isn't in the list, but is spelled like "kâğıt" by those who write no hats. */
+  const spellingOf = (word: string) => (readings(word, asIs).length > 0 ? asIs : withoutHats);
+  const entriesOf = (word: string, spelling = spellingOf(word)) => readings(spelling(word), spelling);
 
   /** Reads as another word: "adam" and "adamı" aren't what "ada" calls to mind, nor "ekim" what "ek" does. */
   const misread = ({ word, of, ending }: Inflected): boolean =>
@@ -385,9 +385,13 @@ export function buildLexicon(text: string, inList: (word: string) => boolean): L
     known: (word) => byWord.get(word)?.reduce((most, { stem }) => Math.max(most, stem.known), 0),
     siblings(word) {
       const forms = new Map<string, Suggested>();
-      const add = (f: Suggested) => { if (f.word !== word && !forms.has(f.word)) forms.set(f.word, f); };
-      const found = entriesOf(word);
-      const itself = found.filter(({ stem }) => stem.word === word).map(({ stem }) => stem);
+      const spelling = spellingOf(word); // "kağıt" → "kağıdı", not "kâğıdı"
+      const add = (f: Suggested) => {
+        const form = spelling(f.word);
+        if (form !== word && !forms.has(form)) forms.set(form, { ...f, word: form, base: spelling(f.base), ending: spelling(f.ending) });
+      };
+      const found = entriesOf(word, spelling);
+      const itself = found.filter(({ stem }) => spelling(stem.word) === word).map(({ stem }) => stem);
       if (itself.some((s) => s.alone)) return [];
       const own = itself.length > 0 ? itself[0].known : undefined;
       // "verdi" is a yield of sorts, but who picks it means "vermek".
