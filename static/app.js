@@ -618,6 +618,7 @@
         c.hidden = !c.textContent.includes(q);
         c.classList.remove("swap-word--current");
       });
+      box.querySelectorAll(".inflected-title").forEach(function (title) { title.hidden = !title.nextElementSibling.querySelector(".swap-word:not([hidden])"); });
       box.classList.toggle("swap-panel--none", chips().length === 0);
     });
     return {
@@ -1175,9 +1176,12 @@
     if (btn.matches(".word-chip")) return chooseLater(block, btn.form.elements.word.value, true);
     if (btn.matches(".fill-word, .fill-all")) return chooseLater(block, JSON.parse(btn.getAttribute("hx-vals")).word, true);
     waiting.push(function () {
-      var same = Array.from(document.querySelectorAll("#" + block.id + " button")).find(function (b) { return nameOf(b) === name; });
+      var buttons = Array.from(document.querySelectorAll("#" + block.id + " button"));
+      var same = buttons.find(function (b) { return nameOf(b) === name; });
+      // "renkli", then "renkler" for the same "renk": the word has another ending by now.
+      if (!same && btn.dataset.to) same = buttons.find(function (b) { return b.dataset.to === btn.dataset.to && b.dataset.i === btn.dataset.i; });
       if (same) same.click();
-      else if (btn.dataset.to) toast("“" + btn.dataset.to + "” için yeterli harf kalmadı.");
+      else if (btn.dataset.to) toast("“" + btn.dataset.from + "” yerine “" + btn.dataset.to + "” konamadı.");
     });
   }, true);
 

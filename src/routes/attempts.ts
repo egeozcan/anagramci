@@ -25,8 +25,8 @@ import {
 import type { InflectedGroups, SuggestionsData } from "../templates/components";
 import { findFullAnagrams, onlyRespaced, withoutSource } from "../fill";
 import type { FillResult } from "../fill";
-import { endingsFor, inflectedSolutions, inflectedWords } from "../inflections";
-import type { EndingChoice } from "../inflections";
+import { endingsFor, inflectedSolutions, inflectedWords, otherForms } from "../inflections";
+import type { EndingChoice, OtherForm } from "../inflections";
 import type { Suggested } from "../suffixes";
 import { getHiddenWords, hideWord, unhideWord } from "../store/hidden";
 import { lookupReorderedSlug, lookupRevealSlug } from "../store/reveals";
@@ -85,6 +85,8 @@ export interface WorkspaceData {
   inflected: (query?: string) => Suggested[];
   /** Other forms of the chosen words. */
   endings: () => EndingChoice[];
+  /** Other forms of `word`, a word not chosen here, that fit. */
+  formsBeside: (word: string) => OtherForm[];
   reorderedSlug: string | null;
   fill: FillResult | undefined;
 }
@@ -127,8 +129,8 @@ export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = fa
     fill.solutions = withoutSource(fill.solutions, sourceWords);
     if (chosenWords.length === 0) fill.solutions = fill.solutions.filter((s) => !onlyRespaced(s, sourceLetters));
   }
-  const inList = (w: string) => !wordList || wordList.dawg.contains(w);
-  const known = (w: string) => inList(w) || w.split(" ").every((part) => inList(part) || wordList?.lexicon?.has(part));
+  const inList = (w: string) => !wordList || wordList.dawg.contains(w) || wordList.lexicon?.has(w);
+  const known = (w: string) => inList(w) || w.split(" ").every(inList);
   let remaining = 0;
   for (const count of remainingPool.values()) remaining += count;
   const score = (r: DAWGResult) => wordList?.signals.starter(r.word) ?? 0;
@@ -139,14 +141,15 @@ export function computeWorkspaceData(attempt: Attempt, ci: number, withFill = fa
     : [];
   const lexicon = wordList?.lexicon;
   const inflected = (query = "") =>
-    lexicon && (query || remaining <= LONG_SOURCE) ? inflectedWords(lexicon, remainingPool, mapping, { hidden, excluded }, inList, query.toLocaleLowerCase("tr-TR")) : [];
+    lexicon && (query || remaining <= LONG_SOURCE) ? inflectedWords(lexicon, remainingPool, mapping, { hidden, excluded }, wordList.has, query.toLocaleLowerCase("tr-TR")) : [];
   const endings = () => (lexicon ? endingsFor(lexicon, attempt.sourceText, chosenWords, mapping, { hidden, excluded }) : []);
+  const formsBeside = (word: string) => (lexicon ? otherForms(lexicon, attempt.sourceText, word, chosenWords, mapping, { hidden, excluded }) : []);
   if (fill && lexicon && withInflectedFill) {
     fill.inflected = inflectedSolutions(lexicon, allResults, inflected(), remainingPool, mapping, { familiarity, sourceWords: source.split(/[^\p{L}]+/u).filter(Boolean), chosen: chosenWords });
   }
   const unknownWords = chosenWords.filter((w) => !known(w));
   const reorderedSlug = remaining === 0 ? lookupReorderedSlug(attempt.id, chosenWords) : null;
-  return { remainingPool, allResults, hiddenWords, bannedWords, unknownWords, starters, familiarity, inflected, endings, fill, reorderedSlug };
+  return { remainingPool, allResults, hiddenWords, bannedWords, unknownWords, starters, familiarity, inflected, endings, formsBeside, fill, reorderedSlug };
 }
 
 /**
@@ -435,8 +438,8 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
     const word = attempt.combinations[ci]?.[i];
     if (word === undefined) return html("<p>Geçersiz kelime.</p>", 400);
     const without = { ...attempt, combinations: attempt.combinations.map((c, n) => (n === ci ? c.toSpliced(i, 1) : c)) };
-    const { allResults, fill, familiarity } = computeWorkspaceData(without, ci, true, false);
-    const forms = computeWorkspaceData(attempt, ci).endings().filter((c) => c.i === i).slice(0, SWAP_FORM_COUNT);
+    const { allResults, fill, familiarity, formsBeside } = computeWorkspaceData(without, ci, true, false);
+    const forms = formsBeside(word).slice(0, SWAP_FORM_COUNT);
     // Another word that doesn't fit rules out every full solution.
     const stuck = overflowingWords(attempt.sourceText, without.combinations[ci], buildMappingNormalizer(attempt.mappingSnapshot)).length > 0;
     const solving = new Set(stuck ? [] : fill?.solutions.flatMap((s) => s.slots.flatMap((slot) => slot.words)));

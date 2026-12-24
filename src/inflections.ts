@@ -43,16 +43,38 @@ export function inflectedWords(
 }
 
 /** Another form to put in place of a chosen word. */
-export interface EndingChoice {
-  /** Position of the chosen word. */
-  i: number;
-  from: string;
+export interface OtherForm {
   word: string;
   /** How `word` splits: "reng" + "i". */
   base: string;
   ending: string;
   /** Uses every letter that is left. */
   completes: boolean;
+}
+export interface EndingChoice extends OtherForm {
+  /** The chosen word, and its position. */
+  from: string;
+  i: number;
+}
+
+const inOrder = (words: string[]) => words.toSorted().join(" ");
+
+/** Forms that fit in place of `from`, next to the `others`; not one that would only spell the source again. */
+export function otherForms(
+  lexicon: Lexicon,
+  sourceText: string,
+  from: string,
+  others: string[],
+  mapping: Map<string, string>,
+  { hidden, excluded }: Unwanted,
+): OtherForm[] {
+  const source = inOrder(sourceText.toLocaleLowerCase("tr-TR").split(/[^\p{L}]+/u).filter(Boolean));
+  const pool = computeRemainingPool(sourceText, others, mapping);
+  const letters = size(pool);
+  return lexicon.siblings(from)
+    .filter(({ word, of }) => !excluded.has(word) && !hidden.has(of) && !others.includes(word)
+      && lackingLetters(pool, word, mapping).length === 0 && inOrder([...others, word]) !== source)
+    .map(({ word, base, ending }) => ({ word, base, ending, completes: word.length === letters }));
 }
 
 /**
@@ -64,19 +86,12 @@ export function endingsFor(
   sourceText: string,
   chosen: string[],
   mapping: Map<string, string>,
-  { hidden, excluded }: Unwanted,
+  unwanted: Unwanted,
 ): EndingChoice[] {
-  const sorted = (words: string[]) => words.toSorted().join(" ");
-  const source = sorted(sourceText.toLocaleLowerCase("tr-TR").split(/[^\p{L}]+/u).filter(Boolean));
   const choices = chosen.map((from, i): EndingChoice[] => {
     const others = chosen.toSpliced(i, 1);
     if (chosen.indexOf(from) < i || overflowingWords(sourceText, others, mapping).length > 0) return [];
-    const pool = computeRemainingPool(sourceText, others, mapping);
-    const letters = size(pool);
-    return lexicon.siblings(from)
-      .filter(({ word, of }) => !excluded.has(word) && !hidden.has(of) && !others.includes(word)
-        && lackingLetters(pool, word, mapping).length === 0 && sorted([...others, word]) !== source)
-      .map(({ word, base, ending }) => ({ i, from, word, base, ending, completes: word.length === letters }));
+    return otherForms(lexicon, sourceText, from, others, mapping, unwanted).map((form) => ({ ...form, from, i }));
   });
   const rounds = Math.max(0, ...choices.map((c) => c.length));
   const dealt = Array.from({ length: rounds }, (_, n) => choices.flatMap((c) => c[n] ?? [])).flat();

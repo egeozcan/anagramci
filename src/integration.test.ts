@@ -787,6 +787,18 @@ describe("Inflected words", () => {
     expect(forms).toContain("patatesim");
     expect(forms.length).toBeLessThanOrEqual(8);
     expect(words(body.split("Başka kelimeler")[1]).filter((w) => forms.includes(w))).toEqual([]);
+    // Each of two equal words.
+    const twice = await attempt("kitap kitap laresi", ["kitap", "kitap"]);
+    for (const i of [0, 1]) expect(words(await twice.get(`/swaps?ci=0&i=${i}`))).toContain("kitaplar");
+  });
+
+  test("a form isn't taken for a phrase of the list: kanunu, kan unu", async () => {
+    const { body } = await attempt("kanununu bil", ["kanun"]);
+    expect(endings(body).slice(0, 5)).toContain("kanunu");
+    const all = await attempt("kanununu bil", []);
+    expect(inflected(all.body)).toContain("kanunu");
+    expect(inflected(await all.get("/suggestions?q=kanun&ci=0"))).toContain("kanunu");
+    expect(body).not.toContain("listede yok");
   });
 
   test("ready solutions with inflected words, none of them the source again", async () => {

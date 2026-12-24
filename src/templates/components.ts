@@ -710,7 +710,7 @@ function endingAttrs({ i, from, word }: EndingChoice, chosenWords: string[], att
     hx-vals="${hxVals({ ci: String(ci), ...Object.fromEntries(words) })}"
     hx-target="#combination-${ci}"
     hx-swap="outerHTML"
-    data-from="${escapeHtml(from)}" data-to="${escapeHtml(word)}"`;
+    data-i="${i}" data-from="${escapeHtml(from)}" data-to="${escapeHtml(word)}"`;
 }
 
 function endingsRow(endings: EndingChoice[], chosenWords: string[], attemptId: string, ci: number): string {

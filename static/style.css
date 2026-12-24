@@ -748,7 +748,6 @@ input[aria-invalid="true"] { outline: 3px solid #f0a08f; }
 .suggestion-group > summary::-webkit-details-marker { display: none; }
 :is(.suggestion-words, .inflected-words) { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.35rem 0 0.25rem; }
 .inflected-title { margin-top: 0.25rem; font-family: var(--font-body); font-size: 1rem; font-weight: 600; color: var(--color-copper); }
-.swap-panel .inflected-title:has(+ .suggestion-words:not(:has(.swap-word:not([hidden])))) { display: none; }
 
 .word-chip-form { position: relative; display: inline-flex; align-items: center; }
 /* Pressed while the last change was still being saved. */

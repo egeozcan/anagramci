@@ -10,6 +10,8 @@ interface WordListEntry {
   words: string[];
   dawg: DAWG;
   wordCount: number;
+  /** Is it exactly a word of the list? To the DAWG "kanunu" is one too, because of "kan unu". */
+  has(word: string): boolean;
   signals: WordSignals;
   /** Which words take which endings; a list without one gets no inflected suggestions. */
   lexicon?: Lexicon;
@@ -86,6 +88,8 @@ export async function loadWordLists(dir: string, lexiconDir = "lexicon"): Promis
 
     const lowercasedWords = words.map((w) => w.toLocaleLowerCase("tr-TR"));
     const dawg = new DAWG(lowercasedWords);
+    const exact = new Set(lowercasedWords);
+    const has = (word: string) => exact.has(word);
 
     const lexiconFile = Bun.file(join(lexiconDir, file));
 
@@ -95,8 +99,9 @@ export async function loadWordLists(dir: string, lexiconDir = "lexicon"): Promis
       words,
       dawg,
       wordCount: words.length,
+      has,
       signals: wordSignals(lowercasedWords),
-      lexicon: (await lexiconFile.exists()) ? buildLexicon(await lexiconFile.text(), (w) => dawg.contains(w)) : undefined,
+      lexicon: (await lexiconFile.exists()) ? buildLexicon(await lexiconFile.text(), has) : undefined,
     });
   }
 }
