@@ -790,6 +790,15 @@ describe("Inflected words", () => {
     // Each of two equal words.
     const twice = await attempt("kitap kitap laresi", ["kitap", "kitap"]);
     for (const i of [0, 1]) expect(words(await twice.get(`/swaps?ci=0&i=${i}`))).toContain("kitaplar");
+    // Marked when they lead to a full solution; not while another word rules that out.
+    const marked = (html: string) => [...html.matchAll(/word-chip--solves">([^<]*)</g)].map((m) => m[1]);
+    const renk = await attempt("renkli kalemler", ["renkler"]);
+    expect(marked(await renk.get("/swaps?ci=0&i=0"))).toContain("renk");
+    const stuck = await attempt("masal renkler", ["masalz", "renk"]);
+    const swaps = await stuck.get("/swaps?ci=0&i=1");
+    expect(words(swaps)).toContain("renkler");
+    expect(marked(swaps)).toEqual([]);
+    expect(swaps).not.toContain("Hepsiyle");
   });
 
   test("a form isn't taken for a phrase of the list: kanunu, kan unu", async () => {

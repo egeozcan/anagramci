@@ -448,7 +448,7 @@ export async function handleAttemptRoute(req: Request): Promise<Response | null>
     const fitting = allResults
       .filter((r) => r.word !== word && r.word.length > 1 && !forms.some((f) => f.word === r.word))
       .sort((a, b) => Number(solving.has(b.word)) - Number(solving.has(a.word)) || appeal(b) - appeal(a));
-    return html(swapWords(word, fitting.slice(0, SWAP_COUNT).map((r) => ({ word: r.word, solves: solving.has(r.word) })), forms.map((f) => ({ word: f.word, solves: f.completes }))));
+    return html(swapWords(word, fitting.slice(0, SWAP_COUNT).map((r) => ({ word: r.word, solves: solving.has(r.word) })), forms.map((f) => ({ word: f.word, solves: solving.has(f.word) || (f.completes && !stuck) }))));
   }
 
   // GET /attempts/:id/fill?ci= — Tamamla (full-anagram) section fragment

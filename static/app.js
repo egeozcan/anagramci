@@ -1144,6 +1144,7 @@
   // -------------------------------------------------------------------------
   var saving = false;
   var waiting = [];   // functions
+  var goOn = function () { if (waiting.length) waiting.shift()(); };
   var lastPress = "";
   var HELD = ".word-chip, .fill-word, .fill-all, .btn-step-back, .btn-ban, .btn-hide, .hidden-word-chip, .btn-remove, .btn-move-up, .btn-move-down, [data-to]";
 
@@ -1180,8 +1181,9 @@
       var same = buttons.find(function (b) { return nameOf(b) === name; });
       // "renkli", then "renkler" for the same "renk": the word has another ending by now.
       if (!same && btn.dataset.to) same = buttons.find(function (b) { return b.dataset.to === btn.dataset.to && b.dataset.i === btn.dataset.i; });
-      if (same) same.click();
-      else if (btn.dataset.to) toast("“" + btn.dataset.from + "” yerine “" + btn.dataset.to + "” konamadı.");
+      if (same) return same.click();
+      if (btn.dataset.to) toast("“" + btn.dataset.from + "” yerine “" + btn.dataset.to + "” konamadı.");
+      goOn(); // no request, so nothing else would
     });
   }, true);
 
@@ -1207,7 +1209,7 @@
       setTimeout(function () {
         saving = false;
         lastPress = "";
-        if (waiting.length) waiting.shift()();
+        goOn();
       }, htmx.config.defaultSettleDelay);
     });
   }, true);
