@@ -652,6 +652,165 @@ describe("Per-combination bans", () => {
   });
 });
 
+describe("Inflected words", () => {
+  const hiddenFile = "data/hidden/turkce_kelime_listesi.json";
+  const hiddenFileExisted = existsSync(hiddenFile);
+  afterAll(() => {
+    if (!hiddenFileExisted) rmSync(hiddenFile, { force: true });
+  });
+
+  const post = (path: string, values: Record<string, string>, method = "POST") => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries(values)) form.set(k, v);
+    return fetch(`${BASE}${path}`, { method, body: form });
+  };
+  /** A new attempt with these words chosen: its path, and its block (solutions included). */
+  async function attempt(sourceText: string, words: string[], wordListId = "turkce_kelime_listesi") {
+    const res = await post("/attempts", { sourceText, wordListId });
+    const path = res.headers.get("HX-Redirect")!.split("?")[0];
+    createdAttemptIds.push(decodeURIComponent(path.replace("/attempts/", "")));
+    const set = async (...list: string[]) =>
+      (await post(`${path}/chosen`, { ci: "0", ...Object.fromEntries(list.map((w, i) => [`word_${i}`, w])) }, "PUT")).text();
+    return { path, set, body: await set(...words), get: async (rest: string) => (await fetch(`${BASE}${path}${rest}`)).text() };
+  }
+  const endings = (body: string) => [...body.matchAll(/class="ending-chip[^"]*"[^>]*data-to="([^"]*)"/g)].map((m) => m[1]);
+  /** The words under "Ekli", whatever their length. */
+  const inflected = (body: string) => [...body.matchAll(/<div class="inflected-words">([\s\S]*?)<\/div>/g)].flatMap((m) => words(m[1]));
+  const words = (body: string) => [...body.matchAll(/class="word-chip[^"]*">([^<]*)</g)].map((m) => m[1]);
+  const vals = (body: string, to: string) => {
+    const chip = body.slice(0, body.indexOf(`data-to="${to}"`));
+    return JSON.parse(chip.slice(chip.lastIndexOf('hx-vals="') + 9).split('"')[0].replaceAll("&quot;", '"')) as Record<string, string>;
+  };
+
+  test("the chosen words' endings: only those the letters allow", async () => {
+    const { body } = await attempt("renkli bir patates istedim", ["renk", "patates"]);
+    expect(endings(body)).toContain("renkli");
+    expect(endings(body)).toContain("patatesim");
+    expect(endings(body)).not.toContain("rengi"); // no g
+    expect(endings(body)).not.toContain("patates"); // as it is
+    expect(body).toContain('aria-label="renk yerine renkli">renk<b>li</b></button>');
+    expect((await attempt("renkli bir patates istedim", [])).body).not.toContain('class="endings"');
+  });
+
+  test("one press puts the form in the word's place", async () => {
+    const { path, body } = await attempt("renkli bir patates istedim ben", ["bir", "patates"]);
+    expect(vals(body, "patatesim")).toEqual({ ci: "0", word_0: "bir", word_1: "patatesim" });
+    const next = await (await post(`${path}/chosen`, vals(body, "patatesim"), "PUT")).text();
+    expect(next).toContain('<span class="chosen-word-text">patatesim</span>');
+    expect(next).not.toContain("listede yok");
+    expect(endings(next)).toContain("patates"); // and back
+  });
+
+  test("a word gives its own letters back: kitap → kitabı", async () => {
+    const { body } = await attempt("taki bıpları", ["kitap"]);
+    expect(endings(body)).toContain("kitabı");
+  });
+
+  test("what finishes the anagram comes first; a dead end names it", async () => {
+    const { body } = await attempt("lamekler", ["kalem"]);
+    expect(endings(body)[0]).toBe("kalemler");
+    expect(body).toContain("ending-chip ending-chip--complete");
+    expect(body).toContain("“kalem” yerine “kalemler” yaz");
+    expect(body).not.toContain("kelimesini çıkar");
+    // Not when it would only spell the source again.
+    const same = (await attempt("mor kalemler", ["mor", "kalem"])).body;
+    expect(endings(same)).not.toContain("kalemler");
+    expect(same).toContain("“kalem” kelimesini çıkar");
+  });
+
+  test("a word too long is offered its shorter forms; not while another one is", async () => {
+    expect(endings((await attempt("kitap okudum dün", ["kitaplar"])).body)).toEqual(["kitap"]);
+    expect(endings((await attempt("kitap okudum dün", ["zebra", "kitap"])).body)).toEqual([]);
+  });
+
+  test("Kelimeler lists forms seen in print under their own heading, a few at a time", async () => {
+    const { path, body, get } = await attempt("mor kitaplar denizde", []);
+    const listed = inflected(body);
+    for (const w of ["denize", "partiler", "ortadan"]) expect(listed).toContain(w);
+    for (const w of ["deniz", "kitapları"]) expect(listed).not.toContain(w); // a dictionary word; no ı
+    expect(words(body)).not.toContain("denizdir"); // right, but not common enough to volunteer
+    const [, total] = body.match(/id="suggestion-group-0-5"[\s\S]*?class="inflected-title">Ekli <span class="suggestion-count">\((\d+)\)/)!;
+    expect(Number(total)).toBeGreaterThan(62);
+    expect(body).toContain(`${path}/suggestions?q=&page=2&group=5&ekli=1&ci=0`);
+    const seen = new Set(inflected(body).filter((w) => w.length === 5));
+    expect(seen.size).toBe(12);
+    let more = "", page = 2;
+    do {
+      more = await get(`/suggestions?q=&page=${page}&group=5&ekli=1&ci=0`);
+      for (const w of words(more)) { expect(seen.has(w)).toBe(false); seen.add(w); }
+      page++;
+    } while (more.includes("btn-load-more"));
+    expect(seen.size).toBe(Number(total));
+  });
+
+  test("the tab counts them, and search looks further", async () => {
+    const { body, get } = await attempt("patates renkli kitabım", []);
+    const count = (html: string) => html.match(/id="word-count-0"[^>]*>\(([^)]*)\)/)![1];
+    const all = [...body.matchAll(/\(([\d.]+) kelime\)|inflected-title">Ekli <span class="suggestion-count">\(([\d.]+)\)/g)].reduce((n, m) => n + Number((m[1] ?? m[2]).replace(".", "")), 0);
+    expect(count(body)).toBe(all.toLocaleString("tr-TR"));
+    const found = await get("/suggestions?q=patatesim&ci=0");
+    expect(words(found)).toContain("patatesim");
+    expect(found).toContain("Enter da ekler");
+    expect(found).not.toContain("Önerilerde yok");
+    expect(count(found)).toEndWith(` / ${all.toLocaleString("tr-TR")}`);
+    // Words that begin with what was typed come first.
+    const ordered = inflected(await get("/suggestions?q=kit&ci=0")).filter((w) => w.length === 7);
+    expect(ordered.findIndex((w) => !w.startsWith("kit"))).toBeOneOf([-1, ordered.filter((w) => w.startsWith("kit")).length]);
+    expect(inflected(await get("/suggestions?q=%3Cb%3E&ci=0"))).toEqual([]);
+  });
+
+  test("a long source has none in its lists, but finds them", async () => {
+    const { body, get } = await attempt("dağ başını duman almış gümüş dere durmaz akar", []);
+    expect(inflected(body)).toEqual([]);
+    expect(inflected(await get("/suggestions?q=dağlar&ci=0"))).toContain("dağları");
+  });
+
+  test("a hidden or banned word takes its forms along, but not those of another word", async () => {
+    const { path, body } = await attempt("gelirler", []);
+    for (const w of ["gelirle", "gelire"]) expect(inflected(body)).toContain(w);
+    const banned = await (await post(`${path}/ban`, { word: "gelir", ci: "0" })).text();
+    for (const w of ["gelirle", "gelire"]) expect(inflected(banned)).not.toContain(w);
+    // "geriler": the backs, or "falls back".
+    expect(inflected(await (await post(`${path}/hide`, { word: "geri", open: "0" })).text())).toContain("geriler");
+    expect(inflected(await (await post(`${path}/ban`, { word: "gerilemek", ci: "0" })).text())).not.toContain("geriler");
+    const one = await (await post(`${path}/ban`, { word: "iller", ci: "0" })).text();
+    expect(inflected(one)).not.toContain("iller");
+    expect(inflected(one)).toContain("illere");
+    await fetch(`${BASE}${path}/hide?word=geri&open=0`, { method: "DELETE" });
+  });
+
+  test("swaps start with the word's other forms", async () => {
+    const { get } = await attempt("renkli bir patates istedim", ["patates"]);
+    const body = await get("/swaps?ci=0&i=0");
+    expect(body).toContain("Ekli hâlleri");
+    const forms = words(body.split("Başka kelimeler")[0]);
+    expect(forms).toContain("patatesim");
+    expect(forms.length).toBeLessThanOrEqual(8);
+    expect(words(body.split("Başka kelimeler")[1]).filter((w) => forms.includes(w))).toEqual([]);
+  });
+
+  test("ready solutions with inflected words, none of them the source again", async () => {
+    const { body } = await attempt("karadeniz", []);
+    const group = body.split("Ekli kelimelerle")[1].split("</details>")[0];
+    const solutions = [...group.matchAll(/class="fill-row[^"]*" role="group" aria-label="([^"]*)"/g)].map((m) => m[1]);
+    expect(solutions).toContain("denir kaza");
+    for (const s of solutions) expect([...s.replaceAll(" ", "")].sort().join("")).toBe([..."karadeniz"].sort().join(""));
+    expect((await attempt("denir kaza", [])).body).not.toContain('aria-label="denir kaza"');
+  });
+
+  test("a list nobody described the endings of works as before", async () => {
+    const dir = "data/test-word-lists";
+    mkdirSync(dir, { recursive: true });
+    await Bun.write(join(dir, "eksiz.txt"), "renk\npatates\n");
+    await loadWordLists(dir);
+    rmSync(dir, { recursive: true, force: true });
+    const { body } = await attempt("renkli patates", ["renk"], "eksiz");
+    expect(words(body)).toEqual(["patates"]);
+    expect(body).not.toContain("ending");
+    expect(body).not.toContain("Ekli");
+  });
+});
+
 describe("Validation", () => {
   test("POST /attempts rejects a source without letters", async () => {
     const body = new URLSearchParams({ sourceText: "123", wordListId: "turkce_kelime_listesi" });

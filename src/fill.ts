@@ -18,6 +18,8 @@ export interface FillResult {
   solutions: FillSolution[];
   /** True when the time budget or raw cap cut the search short. */
   truncated: boolean;
+  /** More solutions, each with at least one inflected word. */
+  inflected?: FillSolution[];
   /** Raw distinct solutions seen (before diversity cap / limit). */
   totalFound: number;
 }
@@ -204,7 +206,7 @@ function appeal(s: FillSolution): number {
 }
 
 /** In the list like any other word, but not what to greet someone with. */
-const COARSE = new Set("am bok çiş göt kaka kakalı kıç kaltak meme osuruk orospu pezevenk piç popo puşt seks sidik sik taşak yarak".split(" "));
+export const COARSE = new Set("am bok çiş göt kaka kakalı kıç kaltak meme osuruk orospu penis pezevenk piç popo puşt seks sidik sik taşak yarak".split(" "));
 
 /**
  * The few solutions worth reading first, whatever their word count. None when there is little to choose from anyway.

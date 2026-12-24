@@ -13,6 +13,7 @@ Turkish anagram solver — server-rendered with HTMX-driven partial updates.
 ```bash
 bun run --watch src/index.ts   # Dev server (port 3000)
 bun test                       # Run tests
+bun run scripts/build-lexicon.ts <dir>  # Rebuild lexicon/ (see lexicon/README.md)
 ```
 
 ### Structure
@@ -22,6 +23,8 @@ src/
   anagram.ts                   # Pool math: textToPool, subtractWord, charOverflowMasks
   dawg.ts                      # DAWG trie for word search
   fill.ts                      # "Tamamla": full multi-word anagrams of remaining letters
+  suffixes.ts                  # Turkish endings: which word takes which, and how (pure; no I/O)
+  inflections.ts               # Where inflected words are suggested, and which (lists, search, "Ek getir", solutions)
   reveal-puzzle.ts             # Vitrin: buildPuzzle (THE perfect check), tileGlyphs, encode/decodePuzzle
   routes/
     pages.ts                   # GET routes for pages + static files
@@ -44,6 +47,10 @@ static/
   reveal.js                    # Reveal game, gallery stars, "Kendini sına" rounds (no HTMX; inlined in exports)
   style.css                    # Full stylesheet with CSS custom properties
   reveal.css                   # Reveal page + gallery styles (tokens from style.css only)
+lexicon/
+  turkce_kelime_listesi.txt    # Per word: how it inflects, how well known it and its forms are (generated)
+scripts/
+  build-lexicon.ts             # Generates lexicon/; holds the hand-made corrections
 seeds/
   hazir-bulmacalar.json        # Curated seed puzzles (fixed slugs, seed: true, hand-set level)
 word-lists/
@@ -77,6 +84,8 @@ word-lists/
 - **One field to search and add**: the search field also submits a typed word (`q` on `/choose`). There is no separate add-word form.
 - **Suggestion quality** (`fill.ts`, `wordlists.ts`, `routes/attempts.ts`): `isSuggestable` drops junk entries, familiarity orders words (`rare` ones are greyed), `highlights()` picks "Öne çıkanlar" (`COARSE` words never appear there), `withoutSource`/`onlyRespaced` drop solutions that just repeat the source.
 - **Swaps**: editing a chosen word offers replacements from `GET /attempts/:id/swaps?ci=&i=`.
+- **Endings (ekli kelimeler)**: `lexicon/<word list id>.txt` is optional per list and an allow-list: a word without an entry gets no endings. Two tiers: *volunteered* (word lists, ready solutions) only forms whose very form is seen in print; *asked for* (search, "Ek getir", swaps) also unseen ones with endings safe for any such word. Rather none than a wrong one. The digits of a lexicon line follow the order of `endingsOf()`, so adding, removing or moving an ending means rebuilding the lexicon. Wrong suggestions are fixed in the lists of `scripts/build-lexicon.ts`, never in the generated file.
+- **"Ek getir"**: `endingsFor` offers other forms of the chosen words; a press is a plain `PUT /chosen` with the whole list in `hx-vals`. `data-from`/`data-to` mark such buttons for `app.js` (undo toast, held presses, focus).
 - **Puzzle titles**: `displayTitle` (gallery; untitled entries are named after their phrase) vs `stageTitle` (over the board, never a spoiler).
 - **Layout breakpoint**: the workspace is a single column up to 1000px; two columns there squeeze chosen words letter by letter.
 
