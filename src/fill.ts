@@ -228,17 +228,17 @@ export function highlights(solutions: FillSolution[]): FillSolution[] {
 
 /** Is the solution just the source cut up differently ("safranbolu" → "safran bolu")? */
 export function onlyRespaced(solution: Pick<FillSolution, "slots">, sourceLetters: string): boolean {
-  const failed = new Set<string>(); // which slots were left: without it, ten times "ha" would be tried in every order
+  let steps = 0; // six words take at most 1957; "a aa aaa …" would go on for ever
   const fits = (rest: string, slots: FillSolution["slots"]): boolean => {
     if (slots.length === 0) return rest === "";
-    const left = slots.map(({ words }) => words.join("/")).sort().join(" ");
-    if (failed.has(left)) return false;
-    const found = slots.some((slot, i) => slot.words.some((w) => {
+    if (++steps > 2000) return false;
+    const tried = new Set<string>(); // ten times "ha" have one order, not ten factorial
+    return slots.some((slot, i) => slot.words.some((w) => {
       const letters = w.replaceAll(" ", "");
-      return rest.startsWith(letters) && fits(rest.slice(letters.length), slots.toSpliced(i, 1));
+      if (tried.has(letters) || !rest.startsWith(letters)) return false;
+      tried.add(letters);
+      return fits(rest.slice(letters.length), slots.toSpliced(i, 1));
     }));
-    if (!found) failed.add(left);
-    return found;
   };
   return fits(sourceLetters, solution.slots);
 }

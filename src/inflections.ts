@@ -75,8 +75,9 @@ export function otherForms(
   const letters = size(pool);
   return lexicon.siblings(from.toLocaleLowerCase("tr-TR"))
     .filter(({ word, of }) => !excluded.has(word) && !hidden.has(of) && !others.includes(word)
-      && lackingLetters(pool, word, mapping).length === 0 && !spellsSource([...others, word], sourceText, mapping))
+      && lackingLetters(pool, word, mapping).length === 0)
     .map(({ word, base, ending }) => ({ word, base, ending, completes: word.length === letters }))
+    .filter(({ word, completes }) => !completes || !spellsSource([...others, word], sourceText, mapping))
     .sort((a, b) => Number(b.completes) - Number(a.completes));
 }
 
@@ -133,7 +134,15 @@ export function inflectedSolutions(
   const plain = (w: string) => plainLetters(w, mapping);
   const left = sourceWords.map(plain);
   for (const w of chosen.map(plain)) if (left.includes(w)) left.splice(left.indexOf(w), 1);
-  return withoutSource(solutions, left, plain)
+  // "bitkiler" shares its letters with "birlikte", which is better known and so stands before it.
+  const inflectedFirst = (s: FillSolution): FillSolution => {
+    if (s.slots.some(({ words }) => isInflected.has(words[0]))) return s;
+    const at = s.slots.findIndex(({ words }) => words.some((w) => isInflected.has(w)));
+    const word = s.slots[at]?.words.find((w) => isInflected.has(w));
+    if (word === undefined) return s;
+    return { ...s, known: Math.min(s.known, usual.get(word) ?? 0), slots: s.slots.with(at, { words: [word, ...s.slots[at].words.filter((w) => w !== word)] }) };
+  };
+  return withoutSource(solutions, left, plain).map(inflectedFirst)
     .filter(({ slots }) => slots.some(({ words }) => isInflected.has(words[0])) && !spellsSource([...chosen, ...slots.map(({ words }) => words[0])], sourceWords.join(""), mapping))
     .sort((a, b) => b.known - a.known + 0.8 * (a.slots.length - b.slots.length))
     .slice(0, SOLUTION_COUNT);

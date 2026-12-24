@@ -60,4 +60,13 @@ describe("with a letter mapping", () => {
     const found = inflectedSolutions(lexicon, [], forms, pool, mapping, { familiarity: () => 0, sourceWords: ["almıştı", "kalem"], chosen: ["kalem"] });
     expect(found.flatMap((s) => s.slots.flatMap((slot) => slot.words))).toEqual(["atılmış"]);
   });
+
+  test("an ending isn't hidden by a better known word of the same letters", async () => {
+    const words = ["birlikte", "bitki"];
+    const lexicon = buildLexicon(await Bun.file("lexicon/turkce_kelime_listesi.txt").text(), (w) => words.includes(w));
+    const none = new Map<string, string>();
+    const pool = textToPool("etkilrib", none);
+    const found = inflectedSolutions(lexicon, [{ word: "birlikte", letterCount: 8 }], inflectedWords(lexicon, pool, none, nothing, (w) => words.includes(w)), pool, none, { familiarity: () => 3, sourceWords: ["etkilrib"], chosen: [] });
+    expect(found.map((s) => s.slots.map((slot) => slot.words))).toEqual([[["bitkiler", "birlikte"]]]);
+  });
 });

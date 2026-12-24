@@ -107,6 +107,8 @@ test("onlyRespaced spots the source cut up differently, in any slot order", () =
   const ha = Array.from({ length: 20 }, () => ["ha"]);
   expect(onlyRespaced(sol(...ha, ["renk"]), "ha".repeat(20) + "renk")).toBe(true);
   expect(onlyRespaced(sol(...ha, ["renk"]), "ha".repeat(20) + "kren")).toBe(false);
+  const as = Array.from({ length: 20 }, (_, i) => ["a".repeat(i + 1)]);
+  expect(onlyRespaced(sol(...as, ["renk"]), "a".repeat(210) + "kren")).toBe(false);
 });
 
 describe("highlights", () => {
